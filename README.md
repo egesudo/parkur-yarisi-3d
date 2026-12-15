@@ -11,12 +11,14 @@ Esc menüsünden ya da F4 ile değişir (tarayıcıda Orta ile başlar).
 Web derlemesi Godot'nun Compatibility (WebGL 2) renderer'ını kullanır: SSAO, SSIL, SDFGI, hacimsel
 sis ve TAA orada yoktur; gölge, MSAA, glow ve kalabalık yoğunluğu kalite seviyesine göre ölçeklenir.
 
-**Web derlemesini yeniden üretmek:** Godot 4.8 dışa aktarma şablonları gerekir (Editor → Manage
-Export Templates). Ardından:
+**Yayın otomatik:** `main` dalına her gönderimde `.github/workflows/web.yml` web sürümünü
+derleyip GitHub Pages'e koyar (Actions sekmesinden elle de başlatılabilir).
+
+**Yerelde derlemek:** Godot 4.8 dışa aktarma şablonları gerekir (Editor → Manage Export
+Templates). Ardından:
 ```
 godot --headless --path . --export-release "Web" build/web/index.html
 ```
-`build/web` içeriği `gh-pages` dalına konur (`.nojekyll` ile); GitHub Pages o daldan yayınlar.
 Derleme tek iş parçacıklıdır, bu yüzden özel sunucu başlığı (COOP/COEP) gerekmez.
 
 ## Çalıştırma

@@ -90,7 +90,7 @@ func _ready() -> void:
 		banner.add_child(h)
 	for side in [1.0, -1.0]:
 		var lbl := Label3D.new()
-		lbl.text = "▼  KAY  ▼"
+		lbl.text = "»  KAY  «"   # only glyphs the bundled font has (the web build has no system font fallback)
 		lbl.font_size = 64
 		lbl.pixel_size = 0.006
 		lbl.outline_size = 12
