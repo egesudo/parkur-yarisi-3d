@@ -65,6 +65,7 @@ func _physics_process(delta: float) -> void:
 	debug_state = "lane %d" % target_lane
 	if body.is_grounded and body.state == RunnerBody.State.GROUNDED:
 		_obstacle_actions(sd, body.planar_speed)
+		body.hurdle_eta = LaneRunController.hurdle_eta(body, track)
 	body.input_sprint = skill > 0.3 and _want_sprint(pos)
 	body.input_jump_held = true
 	_maybe_boost(pos)

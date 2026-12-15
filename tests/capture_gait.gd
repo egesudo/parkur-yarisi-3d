@@ -1,6 +1,7 @@
 extends SceneTree
 ## Side-view strips of the athlete's clips for animation review: -- <outdir> [character id]
 ##   g_<clip>.png : the clip frozen at evenly spaced phases, side by side (orthographic, ground line)
+##   g_hurdle.png : Hurdle (left lead) take-off .. getaway, Hurdle_R (right lead) clearance / touchdown
 ##   g_other.png  : Set, Hurdle (3 moments), Jump, Fall, Stumble, Tired-over-Run
 
 const STRIPS := {
@@ -19,6 +20,9 @@ func _initialize() -> void:
 		for i in n:
 			poses.append([clip, float(i) / n, false])
 		await _strip(out.path_join("g_%s.png" % clip.to_lower()), cid, poses)
+	await _strip(out.path_join("g_hurdle.png"), cid, [
+		["Hurdle", 0.0, true], ["Hurdle", 0.1, true], ["Hurdle", 0.233, true], ["Hurdle", 0.333, true],
+		["Hurdle", 0.467, true], ["Hurdle", 0.6, true], ["Hurdle_R", 0.233, true], ["Hurdle_R", 0.467, true]])
 	await _strip(out.path_join("g_other.png"), cid, [
 		["Set", 0.0, true], ["Hurdle", 0.0, true], ["Hurdle", 0.233, true], ["Hurdle", 0.433, true],
 		["Hurdle", 0.633, true], ["Jump", 0.3, true], ["Fall", 0.0, true], ["Stumble", 0.0, true]])

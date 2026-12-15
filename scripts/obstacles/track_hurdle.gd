@@ -73,7 +73,7 @@ func _on_body_entered(body: Node) -> void:
 	if sfx:
 		sfx.play(&"hurdle", global_position + global_basis.y * BAR_HEIGHT, -4.0, randf_range(0.92, 1.08))
 	# legs into the bar: the feet were below the bar's top when the body touched it
-	var feet_below := BAR_HEIGHT - (r.global_position.y - global_position.y)
+	var feet_below := BAR_HEIGHT - (r.global_position.y + r.leg_tuck - global_position.y)
 	if feet_below > 0.12:
 		var rel := r.linear_velocity - linear_velocity
 		rel.y = 0.0

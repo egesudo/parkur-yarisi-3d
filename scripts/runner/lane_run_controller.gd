@@ -53,6 +53,8 @@ func _physics_process(_delta: float) -> void:
 	var fwd := ease_off_input if Input.is_action_pressed("move_back") else 1.0
 	body.input_move = lane_input(body, course as StadiumTrack, target_lane, fwd, lane_gain, lane_change_speed)
 	body.input_sprint = Input.is_action_pressed("sprint")
+	if course is StadiumTrack:
+		body.hurdle_eta = hurdle_eta(body, course as StadiumTrack)
 	body.input_jump_held = Input.is_action_pressed("jump")
 	if Input.is_action_just_pressed("jump"):
 		body.request_jump()
@@ -62,6 +64,27 @@ func _physics_process(_delta: float) -> void:
 		body.use_boost()
 	if Input.is_action_just_pressed("respawn"):
 		body.respawn()
+
+
+## Seconds until `r`'s ideal take-off (top of the flight over the bar) for the next hurdle or
+## steeple barrier in its path, INF if none within 25 m. Shared with the AI.
+static func hurdle_eta(r: RunnerBody, track: StadiumTrack) -> float:
+	var obs := track.obstacles
+	if obs == null:
+		return INF
+	var sd := track.project(r.global_position)
+	var v := maxf(r.planar_speed, 1.0)
+	for e: Dictionary in obs.entries:
+		var ahead: float = e.s - sd.x
+		if ahead < 0.0:
+			continue
+		if ahead > 25.0:
+			break
+		if (e.kind != &"hurdle" and e.kind != &"barrier") or sd.y < e.d0 - 0.35 or sd.y > e.d1 + 0.35:
+			continue
+		r.next_barrier_height = SteepleBarrier.HEIGHT if e.kind == &"barrier" else TrackHurdle.BAR_HEIGHT
+		return (ahead - 0.1 - (v * r.jump_apex_time() + 0.25)) / v
+	return INF
 
 
 ## Direction the legs should push to run along the track in `lane` (shared with the AI):

@@ -106,6 +106,19 @@ var facing := Vector3.BACK            ## +Z: model forward convention
 var planar_speed := 0.0
 var air_time := 0.0
 var last_impact_strength := 0.0
+## seconds until this runner's ideal take-off for the next barrier in its path (INF: none
+## ahead). Set every step by its controller; the visual uses it to adjust the last strides
+## so the athlete takes off from the trail leg and leads with the stronger one.
+var hurdle_eta := INF
+## athletics flight: the legs fold under the body (lead leg up, trail leg round), so the bottom
+## of the collision capsule rises above the feet. Metres; 0 on the ground.
+var leg_tuck := 0.0
+const TUCK_MAX := 0.6               ## at the top of the flight (hip ~0.4 m up, lowest foot ~1 m)
+const TUCK_RATE := 1.6              ## tuck per metre risen: unfolds as the body comes down
+var _takeoff_y := 0.0
+## height of the next barrier in the runner's path (set with hurdle_eta): the athletics jump
+## rises just enough for the folded legs to clear it with ~14 cm to spare
+var next_barrier_height := 0.84
 
 var respawn_transform := Transform3D.IDENTITY
 var lane_index := 0                  ## start lane, also used for checkpoint respawn offsets
@@ -195,8 +208,16 @@ func _setup_shape() -> void:
 
 
 func _set_height(h: float) -> void:
+	leg_tuck = 0.0
 	_shape.height = h
 	_shape_node.position = Vector3(0, h * 0.5, 0)   # feet stay at the body origin
+
+
+## the capsule's bottom lifted by `t` (legs folded), its top kept at standing height
+func _set_tuck(t: float) -> void:
+	leg_tuck = t
+	_shape.height = maxf(standing_height - t, radius * 2.0 + 0.05)
+	_shape_node.position = Vector3(0, standing_height - _shape.height * 0.5, 0)
 
 
 # ---- controller API -----------------------------------------------------------------
@@ -251,7 +272,9 @@ func apply_hit(impulse: Vector3) -> void:
 ## Olympic-realistic running for the stadium race (call before the body enters the tree):
 ## top sprint 10.2 m/s (+1.6 boost = 11.8, just under the human record of ~12.4 m/s), a
 ## power-limited start (peak 9.5 m/s^2, ~10 m/s after ~3 s like an elite sprinter) and a
-## hurdler's flight (centre of mass up ~0.9 m, flatter arc) instead of the arcade jump.
+## hurdler's flight instead of the arcade jump: the hips rise only ~0.38 m (elite hurdlers
+## raise the centre of mass 0.3-0.45 m) for ~0.47 s, and the legs fold over the barrier
+## (leg_tuck), which is what really clears it.
 func apply_athletics_profile() -> void:
 	athletics = true
 	sprint_speed = 10.2
@@ -259,14 +282,20 @@ func apply_athletics_profile() -> void:
 	drive_power = 18.0
 	boost_extra_speed = 1.6
 	boost_kick = 1.2
-	jump_height = 0.9
+	jump_height = 0.38
 	gravity_mult = 1.35
 
 
 ## time from take-off to the top of the jump (the AI times its take-off with it)
 func jump_apex_time() -> float:
 	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.81)) * gravity_mult
-	return sqrt(2.0 * jump_height / g)
+	return sqrt(2.0 * _jump_rise() / g)
+
+
+func _jump_rise() -> float:
+	if athletics:
+		return maxf(jump_height, next_barrier_height + 0.14 - TUCK_MAX)
+	return jump_height
 
 
 ## Fire one boost charge. Returns false if the meter has less than one segment.
@@ -390,6 +419,16 @@ func _integrate_forces(s: PhysicsDirectBodyState3D) -> void:
 	else:
 		_coyote = maxf(_coyote - dt, 0.0)
 		air_time += dt
+	# hurdler's leg fold: grows with the rise, gone again by touchdown (the capsule must be
+	# back at the feet before they reach the ground)
+	var tuck := 0.0
+	if athletics and _jumping and not is_grounded and state != State.SLIDING:
+		tuck = clampf((s.transform.origin.y - _takeoff_y) * TUCK_RATE, 0.0, TUCK_MAX)
+	if absf(tuck - leg_tuck) > 0.004 or (tuck == 0.0 and leg_tuck > 0.0):
+		if tuck > 0.0:
+			_set_tuck(tuck)
+		elif state != State.SLIDING:
+			_set_height(standing_height)
 
 	if _stumble_timer > 0.0:
 		_stumble_timer -= dt
@@ -445,8 +484,9 @@ func _integrate_forces(s: PhysicsDirectBodyState3D) -> void:
 	if _jump_buffer > 0.0 and (is_grounded or _coyote > 0.0) and state != State.STUMBLING and _has_headroom(s):
 		if state == State.SLIDING:
 			_end_slide()
-		var v_up := sqrt(2.0 * _g * jump_height)
+		var v_up := sqrt(2.0 * _g * _jump_rise())
 		v.y = ground_velocity.y + v_up      # inherit the platform's vertical speed
+		_takeoff_y = s.transform.origin.y
 		_jump_buffer = 0.0
 		_coyote = 0.0
 		_jump_lock = 0.15

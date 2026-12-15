@@ -8,7 +8,8 @@ extends Node3D
 ##   [Idle | Jog | Run | Sprint]  BlendSpace1D on horizontal speed
 ##           -> TimeScale (step frequency from speed, so the planted foot doesn't slide)
 ##           -> Add2 "tired" (fatigue form: shoulders up, chin up, elbows closed)
-##           -> Transition "state": loco / jump / fall / slide / stumble / set  (cross-fades)
+##           -> TimeSeek (re-phases the stride on landing)
+##           -> Transition "state": loco / jump / jump_r / fall / slide / stumble / set  (cross-fades)
 ##           -> output
 ##
 ## The generated athletes' gait clips (tools/blender/models_athlete.py, LOCO) all have the same
@@ -16,6 +17,11 @@ extends Node3D
 ## Between those speeds the cycle time is interpolated, above the sprint the stride stays and
 ## the frequency rises. The whole body leans like an inverted pendulum: tan(lean) = a / g,
 ## forward when accelerating out of the blocks, inward on the bends.
+##
+## Hurdling (stadium): every athlete has a stronger lead leg (registry "lead_leg"). Over the last
+## strides before a barrier the cadence is nudged (+-12 %) so the take-off comes from the trail
+## leg and the lead leg attacks the bar (Hurdle = left lead, Hurdle_R = right lead); a runner who
+## still arrives on the wrong foot hurdles with the other leg, like a real alternate-leg hurdler.
 ##
 ## Models without animation clips fall back to a procedural pose (lean, squash, tilt).
 
@@ -47,11 +53,18 @@ var _toe := PackedInt32Array([-1, -1])
 var _foot_up := [false, false]
 var _clips := {}                       # logical name -> clip name in the model
 var _gait := false                     # model has the phase-locked Jog/Run/Sprint set
+var lead_leg := 1                      ## hurdling lead leg: 1 = left, -1 = right (registry)
+var _phase := 0.0                      # gait phase of the loco blend, tracked alongside the tree
 
 ## design speed (m/s) and cycle time (s per 2 steps) of the generated gait clips (LOCO)
 const GAIT_SPEED := {"jog": 4.0, "run": 7.5, "sprint": 10.2}
 const GAIT_PERIOD := {"jog": 0.70, "run": 0.567, "sprint": 0.467}
 const GAIT_CLIP_LEN := 40.0 / 60.0
+## gait phase (0 = left forefoot touchdown, 0.5 = right) at the ideal take-off for each lead leg:
+## late stance of the trail leg
+const TAKEOFF_PHASE := {1: 0.62, -1: 0.12}
+const STRIDE_ADJUST := 0.12                  ## max cadence change while adjusting the strides
+const STRIDE_WINDOW := 2.6                   ## s before the take-off the adjustment starts
 
 
 func _ready() -> void:
@@ -98,7 +111,8 @@ func _setup_animation() -> void:
 	var ap := players[0] as AnimationPlayer
 	var wanted: Dictionary = AssetLibrary.get_animation_map(body.character_id)
 	var available := ap.get_animation_list()
-	for key in ["idle", "jog", "run", "sprint", "jump", "hurdle", "fall", "slide", "stumble", "set", "tired"]:
+	lead_leg = -1 if str(AssetLibrary.get_entry(body.character_id).get("lead_leg", "left")) == "right" else 1
+	for key in ["idle", "jog", "run", "sprint", "jump", "hurdle", "hurdle_r", "fall", "slide", "stumble", "set", "tired"]:
 		var clip := _find_clip(available, String(wanted.get(key, key)), key)
 		if not clip.is_empty():
 			_clips[key] = clip
@@ -109,14 +123,15 @@ func _setup_animation() -> void:
 	_gait = _clips.has("jog") and _clips.has("sprint")
 	if body.athletics and _clips.has("hurdle"):
 		_clips["jump"] = _clips["hurdle"]       # stadium: hurdling technique over every barrier
-	var fallback := {"sprint": "run", "jump": "fall", "fall": "idle", "slide": "idle", "stumble": "fall", "set": "idle"}
+		_clips["jump_r"] = _clips.get("hurdle_r", _clips["hurdle"])
+	var fallback := {"sprint": "run", "jump": "fall", "jump_r": "jump", "fall": "idle", "slide": "idle", "stumble": "fall", "set": "idle"}
 	for key in fallback:
 		if not _clips.has(key):
 			_clips[key] = _clips.get(fallback[key], _clips["idle"])
 	for key in _clips:
 		var a := ap.get_animation(_clips[key])
 		if a:
-			a.loop_mode = Animation.LOOP_NONE if key in ["jump", "hurdle"] else Animation.LOOP_LINEAR
+			a.loop_mode = Animation.LOOP_NONE if key in ["jump", "jump_r", "hurdle", "hurdle_r"] else Animation.LOOP_LINEAR
 
 	var bt := AnimationNodeBlendTree.new()
 	var loco := AnimationNodeBlendSpace1D.new()
@@ -132,8 +147,10 @@ func _setup_animation() -> void:
 		loco.add_blend_point(_anim_node("run"), body.run_speed, -1, &"run")
 		loco.add_blend_point(_anim_node("sprint"), body.sprint_speed, -1, &"sprint")
 	bt.add_node("loco", loco, Vector2(0, 0))
+	bt.add_node("seek", AnimationNodeTimeSeek.new(), Vector2(100, 0))
+	bt.connect_node("seek", 0, "loco")
 	bt.add_node("cadence", AnimationNodeTimeScale.new(), Vector2(200, 0))
-	bt.connect_node("cadence", 0, "loco")
+	bt.connect_node("cadence", 0, "seek")
 	var loco_out := "cadence"
 	if _clips.has("tired"):
 		bt.add_node("tired_pose", _anim_node("tired"), Vector2(200, -120))
@@ -144,7 +161,7 @@ func _setup_animation() -> void:
 
 	var tr := AnimationNodeTransition.new()
 	tr.xfade_time = state_xfade
-	var states := ["loco", "jump", "fall", "slide", "stumble", "set"]
+	var states := ["loco", "jump", "jump_r", "fall", "slide", "stumble", "set"]
 	tr.input_count = states.size()
 	for i in states.size():
 		tr.set_input_name(i, states[i])
@@ -174,6 +191,9 @@ func _anim_node(key: String) -> AnimationNodeAnimation:
 func _find_clip(available: PackedStringArray, preferred: String, key: String) -> String:
 	if preferred in available:
 		return preferred
+	for a in available:   # exact names first ("Hurdle" must not pick "Hurdle_R")
+		if a.to_lower() == preferred.to_lower() or a.to_lower().ends_with("|" + preferred.to_lower()):
+			return a
 	for a in available:   # tolerant matching: "Armature|Run", "run_loop", "Running" ...
 		var low := a.to_lower()
 		if low == preferred.to_lower() or low.ends_with("|" + preferred.to_lower()) or low.begins_with(key):
@@ -190,9 +210,12 @@ func _update_animation() -> void:
 		RunnerBody.State.SLIDING:
 			target = "slide"
 		RunnerBody.State.AIRBORNE when body.athletics:
-			# a hurdle clearance is one movement from take-off to touchdown
-			if body.air_time < 0.95 and (_anim_state == "jump" or body.linear_velocity.y > 0.5):
-				target = "jump"
+			# a hurdle clearance is one movement from take-off to touchdown, led by the leg
+			# opposite the take-off foot
+			if body.air_time < 0.95 and _anim_state in ["jump", "jump_r"]:
+				target = _anim_state
+			elif body.air_time < 0.95 and body.linear_velocity.y > 0.5:
+				target = "jump" if _takeoff_lead() == 1 else "jump_r"
 			elif body.air_time > 0.12:
 				target = "fall"
 			else:
@@ -207,16 +230,49 @@ func _update_animation() -> void:
 	if body.on_marks and body.planar_speed < 0.3:
 		target = "set"
 	if target != _anim_state:
+		if target == "loco":
+			# the loco blend restarts on re-entry: after a hurdle, from the lead leg's touchdown
+			var ph := 0.0
+			if _anim_state == "jump_r":
+				ph = 0.5
+			_phase = ph + 0.02
+			anim_tree.set("parameters/seek/seek_request", _phase * GAIT_CLIP_LEN)
 		_anim_state = target
 		anim_tree.set("parameters/state/transition_request", target)
 	anim_tree.set("parameters/loco/blend_position", speed)
-	anim_tree.set("parameters/cadence/scale", _cadence(speed))
+	var scale := _cadence(speed) * _stride_adjust(speed)
+	anim_tree.set("parameters/cadence/scale", scale)
+	if _anim_state == "loco":
+		_phase = fposmod(_phase + get_physics_process_delta_time() * scale / GAIT_CLIP_LEN, 1.0)
 	if _clips.has("tired"):
 		var tired := 1.0 if body.winded else smoothstep(0.45, 0.08, body.stamina)
 		if not body.stamina_enabled:
 			tired = 0.0
 		_tired = lerpf(_tired, tired, 0.05)
 		anim_tree.set("parameters/tired/add_amount", _tired)
+
+
+## lead leg for a take-off now: the trail leg is the one in (or just out of) stance
+func _takeoff_lead() -> int:
+	if not _gait:
+		return lead_leg
+	# the stronger leg leads unless the take-off foot is clearly the wrong one (> 0.3 cycle off)
+	return lead_leg if absf(_wrap(_phase - TAKEOFF_PHASE[lead_leg])) < 0.3 else -lead_leg
+
+
+## cadence factor over the last strides before a barrier: arrive at the take-off with the
+## trail leg planted so the stronger leg leads
+func _stride_adjust(speed: float) -> float:
+	var eta := body.hurdle_eta
+	if not _gait or not body.athletics or _anim_state != "loco" or eta < 0.05 or eta > STRIDE_WINDOW or speed < 3.0:
+		return 1.0
+	var cycles := eta * _cadence(speed) / GAIT_CLIP_LEN    # strides (x2) left before take-off
+	var err := _wrap(TAKEOFF_PHASE[lead_leg] - (_phase + cycles))
+	return 1.0 + clampf(err / cycles, -STRIDE_ADJUST, STRIDE_ADJUST)
+
+
+static func _wrap(x: float) -> float:
+	return fposmod(x + 0.5, 1.0) - 0.5
 
 
 ## playback rate of the locomotion blend: real step frequency at this speed
@@ -256,6 +312,7 @@ func _detect_strikes() -> void:
 			_foot_up[side] = false
 			if on_ground and body.planar_speed > 1.5:
 				foot_strike.emit(p, side)
+				_phase = fposmod(_phase + 0.5 * _wrap(0.5 * side + 0.03 - _phase), 1.0)
 
 
 # ------------------------------------------------------------------ per physics step

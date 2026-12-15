@@ -11,7 +11,7 @@ Catmull-Rom interpolated, so no subdivision pass is needed). ~10k triangles, one
 Skeleton: names follow Godot's SkeletonProfileHumanoid, so animations retarget to any
 humanoid (Mixamo etc.) model the user drops in later.
     Root > Hips > Spine > Chest > Neck > Head
-                         Chest > {Left,Right}UpperArm > LowerArm > Hand
+                         Chest > {Left,Right}Shoulder (clavicle) > UpperArm > LowerArm > Hand
            Hips > {Left,Right}UpperLeg > LowerLeg > Foot > Toes
 
 Axis convention (Blender: +Z up, character faces -Y, its left is +X):
@@ -23,8 +23,11 @@ rotation about local X is a forward/back pitch everywhere:
     rz      for limbs hanging down: + moves toward -X (left limb inward, right limb outward)
     ry      twist about the bone (hips/chest: yaw)
     ly      pose location along the bone's Y (hips/root: up)
+Shoulder (clavicle) bones run sideways, so they are rolled with local X = world +Z instead:
+    rx      left: + retracts (shoulder back), right: + protracts (shoulder forward)
+    rz      + depresses, - elevates (both sides)
 
-Clips (60 fps, in place): Idle, Jog, Run, Sprint (generated gait cycles, see LOCO), Jump, Hurdle,
+Clips (60 fps, in place): Idle, Jog, Run, Sprint (generated gait cycles, see LOCO), Jump, Hurdle, Hurdle_R,
 Fall, Slide, Stumble, Set (blocks), Tired (additive)
 """
 import math
@@ -73,7 +76,8 @@ def _bone_specs():
             (side_name + "LowerLeg", _j("knee", sd), _j("ankle", sd), side_name + "UpperLeg"),
             (side_name + "Foot", _j("ankle", sd), _j("ball", sd), side_name + "LowerLeg"),
             (side_name + "Toes", _j("ball", sd), _j("toe", sd), side_name + "Foot"),
-            (side_name + "UpperArm", _j("shoulder", sd), _j("elbow", sd), "Chest"),
+            (side_name + "Shoulder", (sd * 0.03, -0.005, 1.415), _j("shoulder", sd), "Chest"),
+            (side_name + "UpperArm", _j("shoulder", sd), _j("elbow", sd), side_name + "Shoulder"),
             (side_name + "LowerArm", _j("elbow", sd), _j("wrist", sd), side_name + "UpperArm"),
             (side_name + "Hand", _j("wrist", sd), _j("hand_end", sd), side_name + "LowerArm"),
         ]
@@ -93,7 +97,8 @@ def _build_rig():
         b.head = Vector(head)
         b.tail = Vector(tail)
         d = (b.tail - b.head).normalized()
-        x_axis = (X - d * X.dot(d)).normalized()
+        ref = Vector((0, 0, 1)) if name.endswith("Shoulder") else X   # clavicles: X = up
+        x_axis = (ref - d * ref.dot(d)).normalized()
         b.align_roll(x_axis.cross(d))        # bone Z = X x Y  ->  bone X == x_axis
         if parent:
             b.parent = eb[parent]
@@ -165,6 +170,17 @@ def _ga(a, a0, s):
     return math.exp(-(d / s) ** 2)
 
 
+# per-athlete build (set by gen_athlete from the variant): MASS scales limb and shoulder girth,
+# RELIEF scales every muscle belly / landmark (bump) - lean 400 m runner ~0.9, power sprinter ~1.25
+BUILD = dict(mass=1.0, relief=1.0)
+RELIEF_BASE = 1.7          # muscle relief over the original (too smooth, mannequin-like) forms
+
+
+def _girth(k):
+    """radius factor for a body part: k = how much the part grows with muscle mass"""
+    return 1.0 + k * (BUILD["mass"] - 1.0)
+
+
 def loft(name, rings, mats, rule, segs=16, bump=None, region=0):
     """rings: list of dict(c, rx, rf, rb, w={bone: w}, x=<coordinate for rule>[, rxi, side]).
     Faces are coloured per (ring band, column) by rule(x_mid, angle_deg) -> material key, so colour
@@ -196,7 +212,7 @@ def loft(name, rings, mats, rule, segs=16, bump=None, region=0):
             ry = r["rf"] if sa > 0 else r["rb"]
             off = u * (rx * ca) + v * (ry * sa)
             if bump is not None:
-                off += off.normalized() * bump(r["x"], math.degrees(ang))
+                off += off.normalized() * (bump(r["x"], math.degrees(ang)) * RELIEF_BASE * BUILD["relief"])
             vert = bm.verts.new(c + off)
             put_w(vert, r["w"])
             ring.append(vert)
@@ -295,8 +311,8 @@ TORSO = [  # z, half-width, front, back  (athletic V shape) ... then the neck
     (0.84, (0.085, 0.050, 0.055)), (0.88, (0.150, 0.083, 0.086)), (0.95, (0.172, 0.092, 0.104)),
     (1.02, (0.158, 0.088, 0.100)), (1.09, (0.140, 0.082, 0.082)), (1.16, (0.146, 0.090, 0.084)),
     (1.24, (0.165, 0.108, 0.090)), (1.32, (0.182, 0.116, 0.096)), (1.385, (0.192, 0.104, 0.098)),
-    (1.43, (0.165, 0.080, 0.092)), (1.465, (0.108, 0.064, 0.076)), (1.49, (0.071, 0.058, 0.062)),
-    (1.53, (0.062, 0.055, 0.057)), (1.62, (0.059, 0.053, 0.055)),
+    (1.43, (0.170, 0.080, 0.094)), (1.465, (0.124, 0.066, 0.082)), (1.49, (0.084, 0.060, 0.068)),
+    (1.53, (0.066, 0.056, 0.060)), (1.62, (0.061, 0.054, 0.056)),
 ]
 
 
@@ -338,7 +354,8 @@ def _torso_bump(z, a):
     b += 0.008 * _g(z, 1.29, 0.06) * (_ga(a, 215, 30) + _ga(a, 325, 30))  # latissimus
     b -= 0.005 * _g(z, 1.2, 0.18) * _ga(a, 270, 7)              # spine groove
     b += 0.005 * _g(z, 1.36, 0.03) * (_ga(a, 240, 14) + _ga(a, 300, 14))  # scapulae
-    b += 0.008 * _g(z, 1.44, 0.022) * (_ga(a, 250, 40) + _ga(a, 290, 40))  # trapezius
+    b += 0.010 * _g(z, 1.45, 0.03) * (_ga(a, 250, 40) + _ga(a, 290, 40))   # trapezius
+    b += 0.004 * _g(z, 1.47, 0.03) * (_ga(a, 20, 30) + _ga(a, 160, 30))    # its upper edge to the neck
     b += 0.004 * _g(z, 1.415, 0.008) * (_ga(a, 60, 18) + _ga(a, 120, 18))  # clavicles
     b -= 0.003 * _g(z, 1.44, 0.012) * (_ga(a, 65, 14) + _ga(a, 115, 14))  # hollow above them
     b += 0.0035 * _g(z, 1.51, 0.03) * (_ga(a, 58, 14) + _ga(a, 122, 14))  # sternocleidomastoid
@@ -349,7 +366,9 @@ def _torso_bump(z, a):
 
 def build_torso(mats):
     zs = stations(0.84, 1.62, 0.016, (Z_SHORTS, Z_ARMHOLE, Z_NECK, *Z_BADGE, 1.49))
-    rings = [dict(c=(0, -0.016 * _sm(1.45, 1.60, z), z), rx=a, rf=f, rb=b, w=_torso_w(z), x=z)
+    def gw(z):                         # shoulders, chest and neck grow with mass, waist barely
+        return _girth(0.10 * _g(z, 1.38, 0.08) + 0.08 * _g(z, 1.55, 0.06) + 0.03)
+    rings = [dict(c=(0, -0.016 * _sm(1.45, 1.60, z), z), rx=a * gw(z), rf=f * gw(z), rb=b * gw(z), w=_torso_w(z), x=z)
              for z, (a, f, b) in zip(zs, sample_profile(TORSO, zs))]
     return loft("Torso", rings, mats, _torso_rule, segs=56, bump=_torso_bump, region=1)
 
@@ -413,7 +432,9 @@ def build_leg(side, mats):
         return b
     keys = sorted(LEG)
     zs = stations(1.02, 0.06, 0.018, (Z_TIGHTS, *Z_SOCK))
-    rings = [dict(c=at(z), rx=a, rxi=b, side=side, rf=f, rb=bk, w=w(z), x=z)
+    def gw(z):                         # thigh and calf muscle, not knee or ankle
+        return _girth(0.10 * _g(z, 0.76, 0.14) + 0.10 * _g(z, 0.37, 0.08))
+    rings = [dict(c=at(z), rx=a * gw(z), rxi=b * gw(z), side=side, rf=f * gw(z), rb=bk * gw(z), w=w(z), x=z)
              for z, (a, b, f, bk) in zip(zs, sample_profile(keys, zs))]
     return loft(s + "Leg", rings, mats, rule, segs=36, bump=bump, region=2 if side > 0 else 2.5)
 
@@ -442,7 +463,7 @@ def build_arm(side, mats):
 
     def w(x):
         if x < 0.1:
-            return _blend(x, "Chest", s + "UpperArm", -0.18, 0.1)
+            return _blend(x, s + "Shoulder", s + "UpperArm", -0.18, 0.1)
         if x < 1.5:
             return _blend(x, s + "UpperArm", s + "LowerArm", 0.85, 1.12)
         return _blend(x, s + "LowerArm", s + "Hand", 1.95, 2.12)
@@ -470,7 +491,10 @@ def build_arm(side, mats):
         b += 0.004 * _g(x, 2.3, 0.08) * _ga(a, inner + (30 if side > 0 else -30), 30)   # thenar pad
         return b
     xs = stations(-0.185, 2.74, 0.05, band)
-    rings = [dict(c=at(x), rx=a, rf=f, rb=b, w=w(x), x=x) for x, (a, f, b) in zip(xs, sample_profile(ARM, xs))]
+    def gw(x):                         # deltoid, upper arm and forearm belly; wrist and hand stay
+        return _girth(0.16 * _sm(2.0, 1.7, x)) * (1.0 + 0.07 * _sm(2.0, 1.7, x))   # +7 %: athletes' arms
+    rings = [dict(c=at(x), rx=a * gw(x), rf=f * gw(x), rb=b * gw(x), w=w(x), x=x)
+             for x, (a, f, b) in zip(xs, sample_profile(ARM, xs))]
     return loft(s + "Arm", rings, mats, rule, segs=28, bump=bump, region=3 if side > 0 else 3.5)
 
 
@@ -881,7 +905,7 @@ def build_bib(torso, number, mats):
     tree = BVHTree.FromObject(torso, bpy.context.evaluated_depsgraph_get())
     parts = []
     # curved plate: a grid projected onto the chest
-    bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=4, size=1.0)
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=28, y_subdivisions=18, size=1.0)   # dense: follows the abs
     plate = bpy.context.active_object
     plate.name = "Bib"
     plate.rotation_euler = (math.radians(90), 0, 0)
@@ -890,7 +914,7 @@ def build_bib(torso, number, mats):
     apply_scale(plate)
     activate(plate)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    pts = _project_onto([v.co.copy() for v in plate.data.vertices], tree, 0.006)
+    pts = _project_onto([v.co.copy() for v in plate.data.vertices], tree, 0.007)
     for v, p in zip(plate.data.vertices, pts):
         v.co = p
     sol = plate.modifiers.new("Solid", "SOLIDIFY")
@@ -901,7 +925,7 @@ def build_bib(torso, number, mats):
         p.use_smooth = True
     parts.append(plate)
     # red header strip
-    bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=1, size=1.0)
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=28, y_subdivisions=3, size=1.0)
     strip = bpy.context.active_object
     strip.name = "BibStrip"
     strip.rotation_euler = (math.radians(90), 0, 0)
@@ -968,9 +992,16 @@ def make_mats(name, v):
 
 # ---------------------------------------------------------------- animation
 
+HEAD_CARRIAGE = {"Neck": 6.0, "Head": 8.0}     # deg forward: the head mesh rests chin-up ~14 deg
+NO_HEAD_FIX = ("Set", "Slide", "Tired")         # tuned by eye already / additive
+
+
 def _clip(rig, name, keys, fps_in=30):
     """keys: list of (frame, {bone: dict(rx=, ry=, rz=, ly=)}) ; degrees, metres.
     Frames are given at fps_in and rescaled to the scene rate."""
+    if name not in NO_HEAD_FIX:
+        keys = [(f, _merge(pose, {b: dict(rx=pose.get(b, {}).get("rx", 0.0) + a) for b, a in HEAD_CARRIAGE.items()}))
+                for f, pose in keys]
     act = bpy.data.actions.new(name)
     act.use_fake_user = True
     rig.animation_data_create()
@@ -1000,7 +1031,8 @@ def _mirror(pose):
     for bone, d in pose.items():
         nb = bone.replace("Left", "#").replace("Right", "Left").replace("#", "Right")
         nd = dict(d)
-        for c in ("ry", "rz"):
+        # clavicles are rolled X = up: their rx (pro/retraction) flips sign, rz (elevation) doesn't
+        for c in (("rx", "ry") if bone.endswith("Shoulder") else ("ry", "rz")):
             if c in nd:
                 nd[c] = -nd[c]
         out[nb] = nd
@@ -1025,13 +1057,14 @@ ARMS_REST = {"LeftUpperArm": dict(rz=2), "RightUpperArm": dict(rz=-2)}
 
 LOCO_FRAMES = 40
 LOCO = {  # v m/s, T s per 2 steps, contact length m, touchdown ahead of the hip m, hip offset, bob,
-          # max hip flexion, max knee flexion (deg), arm gain, trunk lean, pelvis yaw, elbow
+          # max hip flexion, max knee flexion (deg), arm gain, trunk lean, pelvis yaw, elbow,
+# pelvic drop of the swing side (deg), clavicle protraction / retraction with the arm (deg)
     "Jog": dict(v=4.0, T=0.70, lc=0.60, td=0.26, hip=-0.05, bob=0.07, flex=44, knee=95,
-                arm=0.55, lean=6, yaw=6, elbow=82),
+                arm=0.55, lean=6, yaw=6, elbow=82, drop=4.5, clav=3.0),
     "Run": dict(v=7.5, T=0.567, lc=0.66, td=0.30, hip=-0.045, bob=0.06, flex=60, knee=115,
-                arm=0.75, lean=8, yaw=8, elbow=88),
+                arm=0.75, lean=8, yaw=8, elbow=88, drop=4.0, clav=4.0),
     "Sprint": dict(v=10.2, T=0.467, lc=0.72, td=0.32, hip=-0.045, bob=0.045, flex=76, knee=130,
-                   arm=0.95, lean=10, yaw=10, elbow=92),
+                   arm=0.95, lean=10, yaw=10, elbow=92, drop=3.0, clav=5.0),
 }
 _L1 = (Vector(JOINTS["hip"]) - Vector(JOINTS["knee"])).length
 _L2 = (Vector(JOINTS["knee"]) - Vector(JOINTS["ankle"])).length
@@ -1142,14 +1175,23 @@ class _Gait:
             out[s + "UpperArm"] = dict(rx=sh_rx, rz=side * (4.0 + 5.0 * front))
             out[s + "LowerArm"] = dict(rx=-(p["elbow"] + 22.0 * front))
             out[s + "Hand"] = dict(rx=-6.0)
+            # the shoulder girdle travels with the arm: forward swing protracts, back swing
+            # retracts (left +rx = back, right +rx = forward), and lifts a little at the front
+            out[s + "Shoulder"] = dict(rx=-side * p["clav"] * front, rz=-0.8 * max(front, 0.0))
         _, _, ly = self.hip(phi, 1)
         yaw = self.yaw(phi)
         lean = p["lean"]
-        out["Hips"] = dict(ry=yaw, ly=ly)
-        out["Spine"] = dict(rx=lean * 0.5)
-        out["Chest"] = dict(rx=lean * 0.5 + 1.5 * math.cos(4 * math.pi * phi), ry=-1.6 * yaw)
+        # pelvic drop: in each stance the swing-side hip sinks (left stance -> +rz), peaking
+        # mid-stance; the spine bends the other way so shoulders and head stay level
+        step = (phi * 2.0) % 1.0
+        roll = p["drop"] * math.sin(math.pi * min(step / self.D, 1.0)) * (1.0 if phi < 0.5 else -1.0)
+        out["Hips"] = dict(ry=yaw, ly=ly, rz=roll)
+        for s in ("Left", "Right"):                      # legs keep their line under the tilt
+            out[s + "UpperLeg"]["rz"] = roll
+        out["Spine"] = dict(rx=lean * 0.5, rz=-0.7 * roll)
+        out["Chest"] = dict(rx=lean * 0.5 + 1.5 * math.cos(4 * math.pi * phi), ry=-1.6 * yaw, rz=-0.25 * roll)
         out["Neck"] = dict(rx=-lean * 0.55)
-        out["Head"] = dict(rx=-lean * 0.35, ry=0.6 * yaw)
+        out["Head"] = dict(rx=-lean * 0.35, ry=0.6 * yaw, rz=-0.05 * roll)
         return out
 
 
@@ -1201,30 +1243,51 @@ def build_clips(rig):
             "LeftUpperArm": dict(rx=-20, rz=18), "LeftLowerArm": dict(rx=-65)}
     _clip(rig, "Jump", [(0, takeoff), (8, stride), (16, stride), (24, land)])
 
-    # ---- hurdle clearance (stadium): lead leg (left) attacks nearly straight, trail leg comes
-    # round abducted with the knee out to the side, trunk dips toward the lead leg, the opposite
-    # arm reaches forward; then the trail knee pulls through high for the first stride
-    h0 = {"Spine": dict(rx=10), "Chest": dict(rx=6), "Neck": dict(rx=-10),
-          "LeftUpperLeg": dict(rx=-62), "LeftLowerLeg": dict(rx=95), "LeftFoot": dict(rx=-12),
-          "RightUpperLeg": dict(rx=24), "RightLowerLeg": dict(rx=12), "RightFoot": dict(rx=40), "RightToes": dict(rx=-25),
-          "RightUpperArm": dict(rx=-60, rz=-8), "RightLowerArm": dict(rx=-70),
-          "LeftUpperArm": dict(rx=36, rz=6), "LeftLowerArm": dict(rx=-80)}
-    h1 = {"Spine": dict(rx=20), "Chest": dict(rx=16), "Neck": dict(rx=-24), "Head": dict(rx=-8),
-          "LeftUpperLeg": dict(rx=-86), "LeftLowerLeg": dict(rx=14), "LeftFoot": dict(rx=-14),
-          "RightUpperLeg": dict(rx=-8, rz=60), "RightLowerLeg": dict(rx=100), "RightFoot": dict(rx=-12),
-          "RightUpperArm": dict(rx=-82, rz=-14), "RightLowerArm": dict(rx=-22),
-          "LeftUpperArm": dict(rx=34, rz=-16), "LeftLowerArm": dict(rx=-72)}
-    h2 = {"Spine": dict(rx=16), "Chest": dict(rx=10), "Neck": dict(rx=-18), "Head": dict(rx=-6),
-          "LeftUpperLeg": dict(rx=-42), "LeftLowerLeg": dict(rx=10), "LeftFoot": dict(rx=2),
-          "RightUpperLeg": dict(rx=-52, rz=30), "RightLowerLeg": dict(rx=112), "RightFoot": dict(rx=-10),
-          "RightUpperArm": dict(rx=-10, rz=-6), "RightLowerArm": dict(rx=-75),
-          "LeftUpperArm": dict(rx=-10, rz=-8), "LeftLowerArm": dict(rx=-85)}
-    h3 = {"Hips": dict(ly=-0.02), "Spine": dict(rx=9), "Chest": dict(rx=5), "Neck": dict(rx=-10),
-          "LeftUpperLeg": dict(rx=-6), "LeftLowerLeg": dict(rx=10), "LeftFoot": dict(rx=14),
-          "RightUpperLeg": dict(rx=-62, rz=8), "RightLowerLeg": dict(rx=100), "RightFoot": dict(rx=-10),
-          "RightUpperArm": dict(rx=26, rz=-4), "RightLowerArm": dict(rx=-80),
-          "LeftUpperArm": dict(rx=-48, rz=6), "LeftLowerArm": dict(rx=-105)}
-    _clip(rig, "Hurdle", [(0, h0), (7, h1), (13, h2), (19, h3), (24, h3)])
+    # ---- hurdle clearance (stadium), lead leg = left (Hurdle_R is its mirror). Flight ~0.47 s
+    # (frames at 30 fps): take-off from the trail leg 2 m before the barrier with the lead knee
+    # driven up; the lead shank extends at the bar (heel leading, foot dorsiflexed) while the
+    # trunk dips toward it and the opposite arm reaches long; the trail leg comes round abducted,
+    # knee out, foot turned up; the lead leg snaps down to land on the forefoot under the hips
+    # and the trail knee is pulled through high into the first getaway stride.
+    h0 = {"Spine": dict(rx=8), "Chest": dict(rx=6), "Neck": dict(rx=-6),
+          "LeftUpperLeg": dict(rx=-68), "LeftLowerLeg": dict(rx=108), "LeftFoot": dict(rx=-14),
+          "RightUpperLeg": dict(rx=28), "RightLowerLeg": dict(rx=8), "RightFoot": dict(rx=38), "RightToes": dict(rx=-28),
+          "RightShoulder": dict(rx=5), "LeftShoulder": dict(rx=4),
+          "RightUpperArm": dict(rx=-58, rz=-6), "RightLowerArm": dict(rx=-78),
+          "LeftUpperArm": dict(rx=40, rz=-6), "LeftLowerArm": dict(rx=-76)}
+    h1 = {"Spine": dict(rx=14), "Chest": dict(rx=10), "Neck": dict(rx=-10), "Head": dict(rx=-4),
+          "LeftUpperLeg": dict(rx=-86), "LeftLowerLeg": dict(rx=62), "LeftFoot": dict(rx=-16),
+          "RightUpperLeg": dict(rx=20, rz=12), "RightLowerLeg": dict(rx=38), "RightFoot": dict(rx=30), "RightToes": dict(rx=-10),
+          "RightShoulder": dict(rx=8), "LeftShoulder": dict(rx=6),
+          "RightUpperArm": dict(rx=-74, rz=-10), "RightLowerArm": dict(rx=-46),
+          "LeftUpperArm": dict(rx=30, rz=-18), "LeftLowerArm": dict(rx=-82)}
+    h2 = {"Hips": dict(ry=-6), "Spine": dict(rx=19), "Chest": dict(rx=14, ry=8), "Neck": dict(rx=-14), "Head": dict(rx=-8),
+          "LeftUpperLeg": dict(rx=-92), "LeftLowerLeg": dict(rx=12), "LeftFoot": dict(rx=-14),
+          "RightUpperLeg": dict(rx=-6, rz=58), "RightLowerLeg": dict(rx=102), "RightFoot": dict(rx=-14),
+          "RightShoulder": dict(rx=10, rz=-3), "LeftShoulder": dict(rx=8),
+          "RightUpperArm": dict(rx=-86, rz=-12), "RightLowerArm": dict(rx=-26),
+          "LeftUpperArm": dict(rx=22, rz=-26), "LeftLowerArm": dict(rx=-88)}
+    h3 = {"Hips": dict(ry=-2), "Spine": dict(rx=15), "Chest": dict(rx=10, ry=4), "Neck": dict(rx=-11), "Head": dict(rx=-6),
+          "LeftUpperLeg": dict(rx=-44), "LeftLowerLeg": dict(rx=8), "LeftFoot": dict(rx=4),
+          "RightUpperLeg": dict(rx=-36, rz=44), "RightLowerLeg": dict(rx=112), "RightFoot": dict(rx=-12),
+          "RightShoulder": dict(rx=4), "LeftShoulder": dict(rx=2),
+          "RightUpperArm": dict(rx=-34, rz=-6), "RightLowerArm": dict(rx=-62),
+          "LeftUpperArm": dict(rx=4, rz=-16), "LeftLowerArm": dict(rx=-86)}
+    h4 = {"Hips": dict(ry=4, ly=-0.015), "Spine": dict(rx=11), "Chest": dict(rx=7, ry=-3), "Neck": dict(rx=-8),
+          "LeftUpperLeg": dict(rx=-6), "LeftLowerLeg": dict(rx=8), "LeftFoot": dict(rx=16),
+          "RightUpperLeg": dict(rx=-62, rz=14), "RightLowerLeg": dict(rx=116), "RightFoot": dict(rx=-12),
+          "RightShoulder": dict(rx=-4), "LeftShoulder": dict(rx=-5),
+          "RightUpperArm": dict(rx=28, rz=-4), "RightLowerArm": dict(rx=-84),
+          "LeftUpperArm": dict(rx=-46, rz=4), "LeftLowerArm": dict(rx=-102)}
+    h5 = {"Hips": dict(ry=6, ly=-0.03), "Spine": dict(rx=10), "Chest": dict(rx=6, ry=-6), "Neck": dict(rx=-7),
+          "LeftUpperLeg": dict(rx=16), "LeftLowerLeg": dict(rx=20), "LeftFoot": dict(rx=24), "LeftToes": dict(rx=-20),
+          "RightUpperLeg": dict(rx=-68, rz=4), "RightLowerLeg": dict(rx=104), "RightFoot": dict(rx=-10),
+          "RightShoulder": dict(rx=-5), "LeftShoulder": dict(rx=-6),
+          "RightUpperArm": dict(rx=40, rz=-4), "RightLowerArm": dict(rx=-80),
+          "LeftUpperArm": dict(rx=-56, rz=4), "LeftLowerArm": dict(rx=-104)}
+    hk = [(0, h0), (3, h1), (7, h2), (10, h3), (14, h4), (18, h5), (22, h5)]
+    _clip(rig, "Hurdle", hk)
+    _clip(rig, "Hurdle_R", [(f, _mirror(p)) for f, p in hk])
 
     # ---- falling: arms out to the sides for balance, legs staggered, looking down
     fa = {"Spine": dict(rx=6), "Neck": dict(rx=-6), "Head": dict(rx=8),
@@ -1287,6 +1350,7 @@ def build_clips(rig):
 def gen_athlete(outdir, name, variant):
     reset_scene()
     bpy.context.scene.render.fps = FPS
+    BUILD.update(variant.get("build", {}))
     rig = _build_rig()
     mats = make_mats(name, variant)
     torso = build_torso(mats)
@@ -1313,36 +1377,36 @@ def gen_athlete(outdir, name, variant):
 
 VARIANTS = {
     # reference look: navy kit, red side panels, gold piping
-    "player": dict(number="084", kit=(0.14, 0.20, 0.38), kit_short=(0.12, 0.17, 0.32), panel=(0.80, 0.16, 0.20),
+    "player": dict(build=dict(mass=0.95, relief=0.9), number="084", kit=(0.14, 0.20, 0.38), kit_short=(0.12, 0.17, 0.32), panel=(0.80, 0.16, 0.20),
                    piping=(0.93, 0.72, 0.30), badge=(0.95, 0.95, 0.95), sock=(0.13, 0.18, 0.34), skin=(0.86, 0.66, 0.52),
                    hair=(0.24, 0.15, 0.10), lip=(0.70, 0.42, 0.38), hair_style="bun", iris=(0.33, 0.36, 0.22),
                    shoe=(0.32, 0.36, 0.44), shoe_accent=(0.92, 0.92, 0.94)),
-    "ai1": dict(number="112", kit=(0.88, 0.36, 0.12), kit_short=(0.18, 0.18, 0.22), panel=(0.97, 0.95, 0.92),
+    "ai1": dict(build=dict(mass=1.14, relief=1.2), number="112", kit=(0.88, 0.36, 0.12), kit_short=(0.18, 0.18, 0.22), panel=(0.97, 0.95, 0.92),
                 piping=(0.12, 0.12, 0.14), badge=(0.97, 0.95, 0.92), sock=(0.18, 0.18, 0.22), skin=(0.55, 0.36, 0.25),
                 hair=(0.06, 0.05, 0.05), lip=(0.42, 0.24, 0.20), hair_style="short",
                 shoe=(0.95, 0.52, 0.14), shoe_accent=(0.12, 0.12, 0.14)),
-    "ai2": dict(number="207", kit=(0.06, 0.52, 0.50), kit_short=(0.05, 0.30, 0.32), panel=(0.98, 0.82, 0.20),
+    "ai2": dict(build=dict(mass=0.94, relief=0.95), number="207", kit=(0.06, 0.52, 0.50), kit_short=(0.05, 0.30, 0.32), panel=(0.98, 0.82, 0.20),
                 piping=(0.97, 0.97, 0.97), badge=(0.98, 0.82, 0.20), sock=(0.05, 0.30, 0.32), skin=(0.95, 0.78, 0.66),
                 hair=(0.82, 0.64, 0.34), lip=(0.80, 0.50, 0.46), hair_style="bun", iris=(0.28, 0.44, 0.62),
                 shoe=(0.20, 0.55, 0.52), shoe_accent=(0.98, 0.82, 0.20)),
-    "ai3": dict(number="365", kit=(0.44, 0.22, 0.66), kit_short=(0.20, 0.12, 0.32), panel=(0.62, 0.86, 0.22),
+    "ai3": dict(build=dict(mass=1.2, relief=1.25), number="365", kit=(0.44, 0.22, 0.66), kit_short=(0.20, 0.12, 0.32), panel=(0.62, 0.86, 0.22),
                 piping=(0.97, 0.97, 0.97), badge=(0.62, 0.86, 0.22), sock=(0.20, 0.12, 0.32), skin=(0.36, 0.22, 0.15),
                 hair=(0.05, 0.04, 0.04), lip=(0.30, 0.16, 0.13), hair_style="short",
                 shoe=(0.22, 0.20, 0.26), shoe_accent=(0.62, 0.86, 0.22)),
     # 8-lane field: four more kits, skin tones and hair
-    "ai4": dict(number="148", kit=(0.08, 0.42, 0.20), kit_short=(0.06, 0.24, 0.12), panel=(0.96, 0.80, 0.18),
+    "ai4": dict(build=dict(mass=1.06, relief=1.1), number="148", kit=(0.08, 0.42, 0.20), kit_short=(0.06, 0.24, 0.12), panel=(0.96, 0.80, 0.18),
                 piping=(0.96, 0.80, 0.18), badge=(0.97, 0.97, 0.97), sock=(0.06, 0.24, 0.12), skin=(0.62, 0.43, 0.30),
                 hair=(0.07, 0.05, 0.04), lip=(0.48, 0.28, 0.23), hair_style="short",
                 shoe=(0.96, 0.80, 0.18), shoe_accent=(0.06, 0.24, 0.12)),
-    "ai5": dict(number="251", kit=(0.92, 0.92, 0.94), kit_short=(0.16, 0.26, 0.62), panel=(0.20, 0.38, 0.85),
+    "ai5": dict(build=dict(mass=0.9, relief=0.9), number="251", kit=(0.92, 0.92, 0.94), kit_short=(0.16, 0.26, 0.62), panel=(0.20, 0.38, 0.85),
                 piping=(0.16, 0.26, 0.62), badge=(0.20, 0.38, 0.85), sock=(0.92, 0.92, 0.94), skin=(0.92, 0.74, 0.62),
                 hair=(0.45, 0.20, 0.10), lip=(0.78, 0.46, 0.42), hair_style="bun", iris=(0.30, 0.48, 0.30),
                 shoe=(0.20, 0.38, 0.85), shoe_accent=(0.97, 0.97, 0.97)),
-    "ai6": dict(number="319", kit=(0.10, 0.10, 0.12), kit_short=(0.10, 0.10, 0.12), panel=(0.86, 0.20, 0.55),
+    "ai6": dict(build=dict(mass=1.12, relief=1.15), number="319", kit=(0.10, 0.10, 0.12), kit_short=(0.10, 0.10, 0.12), panel=(0.86, 0.20, 0.55),
                 piping=(0.97, 0.97, 0.97), badge=(0.86, 0.20, 0.55), sock=(0.10, 0.10, 0.12), skin=(0.30, 0.19, 0.13),
                 hair=(0.04, 0.03, 0.03), lip=(0.27, 0.14, 0.11), hair_style="short",
                 shoe=(0.86, 0.20, 0.55), shoe_accent=(0.97, 0.97, 0.97)),
-    "ai7": dict(number="476", kit=(0.95, 0.78, 0.14), kit_short=(0.10, 0.16, 0.36), panel=(0.10, 0.16, 0.36),
+    "ai7": dict(build=dict(mass=0.96, relief=0.92), number="476", kit=(0.95, 0.78, 0.14), kit_short=(0.10, 0.16, 0.36), panel=(0.10, 0.16, 0.36),
                 piping=(0.97, 0.97, 0.97), badge=(0.10, 0.16, 0.36), sock=(0.10, 0.16, 0.36), skin=(0.78, 0.58, 0.42),
                 hair=(0.20, 0.12, 0.07), lip=(0.62, 0.36, 0.30), hair_style="bun", iris=(0.25, 0.17, 0.10),
                 shoe=(0.10, 0.16, 0.36), shoe_accent=(0.95, 0.78, 0.14)),

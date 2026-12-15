@@ -162,6 +162,7 @@ func _go() -> void:
 		var ob: Node3D = TrackHurdle.new() if kind == "hurdle" else SteepleBarrier.new()
 		world.add_child(ob)
 		r = _runner(-14.0, true)
+		r.next_barrier_height = SteepleBarrier.HEIGHT if kind == "barrier" else TrackHurdle.BAR_HEIGHT
 		var peak := [0.0]
 		await _run(r, 3.5, func(rr: RunnerBody):
 			peak[0] = maxf(peak[0], rr.global_position.y)
@@ -185,7 +186,7 @@ func _go() -> void:
 		await physics_frame
 		tt += 1.0 / Engine.physics_ticks_per_second
 		apex = maxf(apex, r.global_position.y)
-	_check("athletics: jump apex ~0.9 m (was 1.4)", absf(apex - 0.95) < 0.15, "%.2f m" % apex)
+	_check("athletics: hips rise ~0.4 m like a hurdler (legs fold over the bar)", absf(apex - 0.40) < 0.08, "%.2f m" % apex)
 
 	# ---------------------------------------------------------------- water pit
 	var speeds := []
