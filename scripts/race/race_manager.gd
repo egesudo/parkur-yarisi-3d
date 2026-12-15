@@ -22,10 +22,18 @@ const ROSTER := [
 	["Kıvılcım", "characters/runner_ai1", 0.92, true, &"front"],
 	["Bora", "characters/runner_ai2", 0.82, true, &"draft"],
 	["Zeytin", "characters/runner_ai3", 0.7, true, &"careful"],
+	["Çınar", "characters/runner_ai4", 0.88, true, &"balanced"],
+	["Defne", "characters/runner_ai5", 0.85, true, &"front"],
+	["Poyraz", "characters/runner_ai6", 0.78, true, &"draft"],
+	["Rüzgâr", "characters/runner_ai7", 0.64, true, &"careful"],
 ]
-const PLAYER_LANE := 1
+## start slot of each ROSTER entry: the stronger runners in the middle lanes, as in a real final.
+## Courses with fewer start slots (the sky course: 4) race the first ROSTER entries in SLOTS_4.
+const SLOTS_8 := [3, 4, 2, 7, 5, 1, 6, 0]
+const SLOTS_4 := [1, 0, 2, 3]
 ## HUD / podium colour per runner = the kit colour of its athlete (tools/blender/models_athlete.py VARIANTS)
-const COLORS := [Color(0.86, 0.22, 0.27), Color(0.95, 0.47, 0.16), Color(0.10, 0.72, 0.66), Color(0.62, 0.40, 0.90)]
+const COLORS := [Color(0.86, 0.22, 0.27), Color(0.95, 0.47, 0.16), Color(0.10, 0.72, 0.66), Color(0.62, 0.40, 0.90),
+		Color(0.20, 0.70, 0.32), Color(0.30, 0.50, 0.95), Color(0.90, 0.26, 0.60), Color(0.98, 0.84, 0.20)]
 
 @export var course_path: NodePath
 @export var camera_path: NodePath
@@ -72,8 +80,8 @@ func _ready() -> void:
 
 
 func _spawn_runners() -> void:
-	var lanes := [PLAYER_LANE, 0, 2, 3]
-	for i in ROSTER.size():
+	var lanes: Array = SLOTS_8 if course.start_transforms.size() >= ROSTER.size() else SLOTS_4
+	for i in mini(ROSTER.size(), lanes.size()):
 		var entry: Array = ROSTER[i]
 		var r: RunnerBody = RUNNER_SCENE.instantiate()
 		r.name = "Runner_%s" % entry[0]

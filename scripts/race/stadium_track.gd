@@ -19,7 +19,7 @@ extends RaceCourse
 @export var kerb_radius := 36.5             ## m, inner kerb radius of the bends
 @export var lane_width := 1.22
 @export var lane_count := 8
-@export var start_lanes := PackedInt32Array([3, 4, 5, 6])   ## lane number of each start slot
+@export var start_lanes := PackedInt32Array([1, 2, 3, 4, 5, 6, 7, 8])   ## lane number of each start slot
 @export var start_s := 1.6                  ## start a little past the line (the finish is at s = 400)
 @export var build_visuals := true
 @export var crowd_in_editor := false

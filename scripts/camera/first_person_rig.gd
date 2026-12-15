@@ -156,8 +156,8 @@ func _build_arms() -> void:
 	var band := StandardMaterial3D.new()
 	band.albedo_color = target.get_meta(&"color", Color(0.9, 0.3, 0.2))
 	band.roughness = 0.8
-	var parts_l := _make_arm(skin, band)
-	var parts_r := _make_arm(skin, band)
+	var parts_l := _make_arm(skin, band, -1.0)
+	var parts_r := _make_arm(skin, band, 1.0)
 	_sh_l = parts_l[0]
 	_el_l = parts_l[1]
 	_sh_r = parts_r[0]
@@ -183,25 +183,52 @@ func _find_skin_material() -> Material:
 	return m
 
 
-## shoulder pivot -> upper arm (0.30 m) -> elbow pivot -> forearm (0.27 m) + wristband + hand
-func _make_arm(skin: Material, band: Material) -> Array:
+## shoulder pivot -> upper arm (0.30 m) -> elbow pivot -> forearm (0.27 m) + wristband + hand.
+## Built from primitives but shaped like an athlete's arm: deltoid cap, biceps belly, a forearm
+## that tapers from the elbow to the wrist, and a relaxed sprinter's fist (palm, four curled
+## fingers, thumb along the index). `side`: -1 left, +1 right (the palm faces the body).
+func _make_arm(skin: Material, band: Material, side: float) -> Array:
 	var sh := Node3D.new()
-	var upper := _part(CapsuleMesh.new(), 0.042, 0.34, skin)
+	var delt := _part(SphereMesh.new(), 0.052, 0.104, skin)
+	delt.position = Vector3(side * 0.006, -0.03, 0)
+	delt.scale = Vector3(1.0, 1.25, 1.05)
+	sh.add_child(delt)
+	var upper := _part(CapsuleMesh.new(), 0.040, 0.34, skin)
 	upper.position = Vector3(0, -0.15, 0)
 	sh.add_child(upper)
+	var bic := _part(SphereMesh.new(), 0.044, 0.088, skin)
+	bic.position = Vector3(0, -0.14, 0.012)
+	bic.scale = Vector3(0.95, 1.9, 1.0)
+	sh.add_child(bic)
 	var el := Node3D.new()
 	el.position = Vector3(0, -0.3, 0)
 	sh.add_child(el)
-	var fore := _part(CapsuleMesh.new(), 0.034, 0.3, skin)
-	fore.position = Vector3(0, -0.135, 0)
+	var elbow := _part(SphereMesh.new(), 0.036, 0.072, skin)
+	el.add_child(elbow)
+	var fore := _part(CylinderMesh.new(), 0.039, 0.21, skin)
+	(fore.mesh as CylinderMesh).bottom_radius = 0.027      # tapers to the wrist
+	fore.position = Vector3(0, -0.105, 0)
+	fore.scale = Vector3(1.0, 1.0, 0.85)
 	el.add_child(fore)
-	var wb := _part(CylinderMesh.new(), 0.037, 0.05, band)
-	wb.position = Vector3(0, -0.22, 0)
+	var wb := _part(CylinderMesh.new(), 0.031, 0.045, band)
+	wb.position = Vector3(0, -0.215, 0)
 	el.add_child(wb)
-	var hand := _part(SphereMesh.new(), 0.045, 0.09, skin)
-	hand.position = Vector3(0, -0.29, 0)
-	hand.scale = Vector3(0.85, 1.0, 1.1)
+	var hand := Node3D.new()
+	hand.position = Vector3(0, -0.245, 0)
 	el.add_child(hand)
+	var palm := _part(SphereMesh.new(), 0.04, 0.08, skin)
+	palm.position = Vector3(0, -0.035, 0)
+	palm.scale = Vector3(0.62, 1.05, 1.0)
+	hand.add_child(palm)
+	for i in 4:                                # curled fingers: a row of knuckles at the front
+		var f := _part(CapsuleMesh.new(), 0.0105, 0.042, skin)
+		f.position = Vector3(-side * 0.012, -0.022 - i * 0.0175, 0.036)
+		f.rotation = Vector3(0, 0, PI * 0.5)
+		hand.add_child(f)
+	var thumb := _part(CapsuleMesh.new(), 0.011, 0.05, skin)
+	thumb.position = Vector3(-side * 0.026, -0.018, 0.022)
+	thumb.rotation = Vector3(0.5, 0, side * 0.35)
+	hand.add_child(thumb)
 	return [sh, el]
 
 

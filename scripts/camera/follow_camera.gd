@@ -174,9 +174,38 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Rivals that come right up to the lens (an 8-lane field runs shoulder to shoulder) fade out
+## instead of filling the screen. Meshes are looked up once per runner.
+const FADE_NEAR := 0.6                      ## m: fully faded (85 %) at this distance
+const FADE_FAR := 1.25                      ## m: no fade beyond this (a rival a stride ahead stays solid)
+var _fade_meshes := {}                      # runner -> [GeometryInstance3D]
+var _fade_value := {}                       # runner -> last transparency written
+
+
+func _fade_rivals() -> void:
+	var mgr := get_tree().get_first_node_in_group(&"race_manager") as RaceManager
+	if mgr == null:
+		return
+	var cam_pos := active_camera().global_position
+	for r in mgr.runners:
+		if r == target or not is_instance_valid(r):
+			continue
+		var d := cam_pos.distance_to(r.global_position + Vector3.UP * 1.1)
+		var t := clampf((FADE_FAR - d) / (FADE_FAR - FADE_NEAR), 0.0, 1.0) * 0.85
+		if absf(t - _fade_value.get(r, 0.0)) < 0.02:
+			continue
+		_fade_value[r] = t
+		if not _fade_meshes.has(r):
+			var vis := r.get_node_or_null(^"Visual")
+			_fade_meshes[r] = vis.find_children("*", "GeometryInstance3D", true, false) if vis else []
+		for m in _fade_meshes[r]:
+			(m as GeometryInstance3D).transparency = t
+
+
 func _process(delta: float) -> void:
 	if target == null:
 		return
+	_fade_rivals()
 	base_fov = _setting("fov", 70.0)
 	if _tv and _tv_left > 0.0:
 		_update_tv(delta)

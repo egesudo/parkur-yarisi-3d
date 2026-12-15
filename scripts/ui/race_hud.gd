@@ -422,6 +422,7 @@ func _update_fp_fx(p: RunnerBody, delta: float) -> void:
 	mat.set_shader_parameter("aspect", _speed_fx.size.x / maxf(_speed_fx.size.y, 1.0))
 	_speed_fx.visible = cur > 0.01
 	_rivals.first_person = fp_on
+	_rivals.left_top = _tower.position.y + _tower.size.y + 30.0 if _tower.visible else 0.0
 	_rivals.visible = racing
 	_rivals.queue_redraw()
 
@@ -712,6 +713,7 @@ class RivalMarkers:
 	extends Control
 	var manager: RaceManager
 	var first_person := false
+	var left_top := 0.0                         ## left-edge markers start below the standings tower
 
 	func _draw() -> void:
 		var track := manager.course as StadiumTrack if manager else null
@@ -721,6 +723,7 @@ class RivalMarkers:
 		var ps := track.project(p.global_position)
 		var font := get_theme_default_font()
 		var slots := {-1: 0, 1: 0}
+		var placed := {-1: [], 1: []}            # marker heights used on each edge (no overlaps)
 		for r in manager.runners:
 			if r == p or manager.finish_order.has(r):
 				continue
@@ -735,7 +738,21 @@ class RivalMarkers:
 			if absf(dd) < 0.4:
 				side = -1 if slots[-1] <= slots[1] else 1     # straight behind: whichever edge is free
 			var near := 1.0 - clampf(-ds / 12.0, 0.0, 1.0)
-			var y: float = size.y * (0.42 + 0.22 * (1.0 - near)) + slots[side] * 46.0
+			var y: float = size.y * (0.42 + 0.22 * (1.0 - near))
+			if side < 0:
+				y = maxf(y, left_top)
+			# push down past any marker closer than 40 px. The pushed position is 42 px below,
+			# so float rounding can never leave it "still too close" (that looped forever);
+			# the pass count is bounded anyway.
+			for _pass in placed[side].size():
+				var moved := false
+				for py in placed[side]:
+					if absf(y - py) < 40.0:
+						y = py + 42.0
+						moved = true
+				if not moved:
+					break
+			placed[side].append(y)
 			slots[side] += 1
 			var x := 26.0 if side < 0 else size.x - 26.0
 			var col: Color = r.get_meta(&"color", Color.WHITE)

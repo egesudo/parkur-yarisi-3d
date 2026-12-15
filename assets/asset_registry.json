@@ -25,6 +25,30 @@
       "fallback": "res://assets/models/generated/char_runner_ai3.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.8, "skeleton": "humanoid",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
+    },
+    "runner_ai4": {
+      "path": "res://assets/models/characters/runner_ai4.glb",
+      "fallback": "res://assets/models/generated/char_runner_ai4.glb",
+      "scale": 1.0, "rotation_y": 0, "target_height": 1.84, "skeleton": "humanoid",
+      "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
+    },
+    "runner_ai5": {
+      "path": "res://assets/models/characters/runner_ai5.glb",
+      "fallback": "res://assets/models/generated/char_runner_ai5.glb",
+      "scale": 1.0, "rotation_y": 0, "target_height": 1.76, "skeleton": "humanoid",
+      "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
+    },
+    "runner_ai6": {
+      "path": "res://assets/models/characters/runner_ai6.glb",
+      "fallback": "res://assets/models/generated/char_runner_ai6.glb",
+      "scale": 1.0, "rotation_y": 0, "target_height": 1.86, "skeleton": "humanoid",
+      "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
+    },
+    "runner_ai7": {
+      "path": "res://assets/models/characters/runner_ai7.glb",
+      "fallback": "res://assets/models/generated/char_runner_ai7.glb",
+      "scale": 1.0, "rotation_y": 0, "target_height": 1.78, "skeleton": "humanoid",
+      "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     }
   },
 

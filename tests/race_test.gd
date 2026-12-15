@@ -81,5 +81,5 @@ func _go() -> void:
 		if ft >= 0.0:
 			finished += 1
 		print("  %d. %-9s %s  respawns=%d" % [mgr.position_of(r), r.display_name, ("%.1f s" % ft) if ft >= 0.0 else "DNF (%.0f%%)" % (mgr.progress_of(r) * 100.0), respawns.get(r, 0)])
-	print("=== %d/4 finished ===" % finished)
-	quit(0 if finished == 4 else 1)
+	print("=== %d/%d finished ===" % [finished, mgr.runners.size()])
+	quit(0 if finished == mgr.runners.size() else 1)

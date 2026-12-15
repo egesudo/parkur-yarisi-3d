@@ -8,3 +8,6 @@ build/
 .DS_Store
 Thumbs.db
 *.blend1
+
+# Python bytecode (Blender tools)
+__pycache__/
