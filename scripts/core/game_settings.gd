@@ -25,6 +25,7 @@ var tips_seen := false
 var records := {}                               # course scene path -> best time (s)
 const NAME_MAX := 16
 var player_name := "Sen"                        ## shown in the standings
+var race_mode: StringName = &"mixed"            ## &"mixed" obstacle course / &"400h" 400 m hurdles (this session only)
 var player_flag := "TR"                         ## Flags code
 
 

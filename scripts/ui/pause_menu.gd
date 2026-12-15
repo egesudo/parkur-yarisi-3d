@@ -96,6 +96,12 @@ func _build() -> void:
 	_button(_main, "Yeniden başla", func():
 		get_tree().paused = false
 		get_tree().reload_current_scene())
+	if manager and manager.course is StadiumTrack:
+		var other := &"mixed" if _cfg().race_mode == &"400h" else &"400h"
+		_button(_main, "Yarış: %s" % ("Engelli parkur" if other == &"mixed" else "400 m engelli"), func():
+			_cfg().race_mode = other
+			get_tree().paused = false
+			get_tree().reload_current_scene())
 	_button(_main, "Ayarlar", func():
 		_main.visible = false
 		_settings.visible = true

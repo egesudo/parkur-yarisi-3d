@@ -260,7 +260,8 @@ func _build() -> void:
 # ------------------------------------------------------------------ updates
 
 func _process(delta: float) -> void:
-	if manager == null or manager.player == null:
+	visible = manager != null and manager.player != null       # nothing to show over the start screen
+	if not visible:
 		return
 	if not _hooked:
 		_hook_player()

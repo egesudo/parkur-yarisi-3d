@@ -49,6 +49,7 @@ var _wobble_t := 0.0
 var _anim_state := "loco"
 var _tired := 0.0
 var _skel: Skeleton3D
+var _head_bone := -1
 var _toe := PackedInt32Array([-1, -1])
 var _foot_up := [false, false]
 var _clips := {}                       # logical name -> clip name in the model
@@ -100,6 +101,8 @@ func _ready() -> void:
 		_skel = sk[0]
 		_toe[0] = _skel.find_bone("LeftToes")
 		_toe[1] = _skel.find_bone("RightToes")
+		_head_bone = _skel.find_bone("Head")
+		foot_strike.connect(func(_p: Vector3, side: int) -> void: look.strike(side, body.planar_speed))
 
 
 ## true if foot_strike is emitted (rigged athlete with toe bones)
@@ -377,6 +380,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		_procedural_pose(delta)
 	look.update(delta, Vector2(v.x, v.z).length(), body.stamina if body.stamina_enabled else 1.0)
+	if _head_bone >= 0 and look.is_enabled():
+		var head := _skel.global_transform * _skel.get_bone_global_pose(_head_bone).origin
+		look.update_motion(delta, head, _skel.global_transform.basis, Vector2(v.x, v.z).length())
 
 	_squash = lerpf(_squash, 0.0, 1.0 - exp(-10.0 * delta))
 	var sy := 1.0 - _squash

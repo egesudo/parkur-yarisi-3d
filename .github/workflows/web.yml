@@ -1,6 +1,7 @@
-# Builds the browser version on every push to main and publishes it on GitHub Pages:
+# Tests, then builds the browser version on every push to main and publishes it on GitHub Pages:
 #   https://egesudo.github.io/parkur-yarisi-3d/
 # Godot and its web export templates are downloaded once and cached between runs.
+# A failing test stops the job: the live version is never replaced by a broken build.
 name: Web build
 
 on:
@@ -24,11 +25,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Godot and web templates
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/godot
@@ -50,17 +51,22 @@ jobs:
           unzip -q -j templates.tpz 'templates/version.txt' 'templates/web_nothreads_*' -d "$dest"
           rm godot.zip templates.tpz
 
-      - name: Import assets and export
+      - name: Import assets
+        run: ~/godot/godot --headless --path . --import || true
+
+      - name: Run tests (physics, lanes, audio, obstacles, security, assist, full race)
+        run: GODOT=~/godot/godot bash run_tests.sh --race
+
+      - name: Export
         run: |
           set -euo pipefail
-          ~/godot/godot --headless --path . --import || true
           mkdir -p build/web
           ~/godot/godot --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.pck
           test -s build/web/index.wasm
           ls -la build/web
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: build/web
 
@@ -72,4 +78,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

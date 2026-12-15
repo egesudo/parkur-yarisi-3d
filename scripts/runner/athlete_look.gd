@@ -18,6 +18,14 @@ const CLOTH_KIND := {
 	"Cloth_": -1,                     # merged kit: colour / kind / roughness per vertex
 }
 const PUSH_INTERVAL := 0.25
+## secondary motion (kept subtle): ponytail spring, leg soft tissue, bib in the wind
+const TAIL_FREQ := 2.4                ## Hz
+const TAIL_DAMP := 0.32               ## damping ratio
+const TAIL_MAX := 0.07                ## m, tip travel
+const JIG_AMP := 0.0035               ## m, at sprint speed
+const JIG_FREQ := 9.0                 ## Hz
+const JIG_DECAY := 0.09               ## s
+const BIB_LIFT := 0.006               ## m, at sprint speed
 
 var sweat := 0.22                     ## 0..1, warmed-up athletes start a little damp
 var exertion := 0.0                   ## 0..1, flush + vein prominence
@@ -27,6 +35,17 @@ var _mats: Array[ShaderMaterial] = []
 var _effort_time := 0.0
 var _push_t := 0.0
 var _enabled := false
+var _hair: Array[ShaderMaterial] = []
+var _legs: Array[ShaderMaterial] = []  # skin + cloth
+var _bib: Array[ShaderMaterial] = []
+var _tail := Vector3.ZERO
+var _tail_v := Vector3.ZERO
+var _head_prev := Vector3.INF
+var _head_v := Vector3.ZERO
+var _jig_t := [9.0, 9.0]
+var _jig_amp := [0.0, 0.0]
+var _jig_live := false
+var _speed := 0.0
 
 
 ## Call once with the instantiated model (any node above the athlete's meshes).
@@ -47,6 +66,12 @@ func setup(model: Node) -> void:
 			if sm != null:
 				_slots.append([mesh_inst, i, sm])
 				_mats.append(sm)
+				if sm.shader == HAIR and not sm.get_shader_parameter("brow"):
+					_hair.append(sm)
+				elif sm.shader == SKIN or sm.shader == CLOTH:
+					_legs.append(sm)
+					if sm.shader == CLOTH:
+						_bib.append(sm)
 	var g := _graphics()
 	set_quality(int(g.get("quality")) if g else 2)
 	if g and g.has_signal("quality_changed"):
@@ -88,9 +113,56 @@ func update(delta: float, speed: float, stamina: float) -> void:
 		_push()
 
 
+## A foot came down (side 0 left, 1 right): the thigh and calf bellies give and spring back.
+func strike(side: int, speed: float) -> void:
+	_jig_t[side] = 0.0
+	_jig_amp[side] = JIG_AMP * clampf(speed / 9.0, 0.25, 1.15)
+
+
+## Per step from RunnerVisual: head position in the world and the skeleton's basis (the
+## shaders work in the skeleton's space).
+func update_motion(delta: float, head: Vector3, basis: Basis, speed: float) -> void:
+	if not _enabled or delta <= 0.0:
+		return
+	_speed = speed
+	# ponytail: a damped spring hanging from the head, pushed by the head's acceleration
+	# and trailing back a little in the running wind
+	if _head_prev.x == INF or head.distance_to(_head_prev) > 0.5:
+		_head_v = Vector3.INF                      # first step or a respawn: no fake kick
+	elif not _hair.is_empty():
+		var v := (head - _head_prev) / delta
+		if _head_v.x == INF:
+			_head_v = v
+		var acc := (basis.inverse() * ((v - _head_v) / delta)).limit_length(60.0)
+		_head_v = v
+		var w := TAU * TAIL_FREQ
+		var rest := Vector3(0.0, 0.012, -0.03) * clampf(speed / 9.0, 0.0, 1.0)
+		var f := -w * w * (_tail - rest) - 2.0 * TAIL_DAMP * w * _tail_v - acc * 0.5
+		_tail_v += f * delta
+		_tail = (_tail + _tail_v * delta).limit_length(TAIL_MAX)
+		_tail_v = _tail_v.limit_length(3.0)
+		for m in _hair:
+			m.set_shader_parameter("swing", _tail)
+	_head_prev = head
+	# soft tissue
+	var j := Vector2.ZERO
+	for s in 2:
+		_jig_t[s] += delta
+		var t: float = _jig_t[s]
+		if t < 6.0 * JIG_DECAY:
+			j[s] = _jig_amp[s] * exp(-t / JIG_DECAY) * cos(TAU * JIG_FREQ * t)
+	if j != Vector2.ZERO or _jig_live:
+		_jig_live = j != Vector2.ZERO
+		for m in _legs:
+			m.set_shader_parameter("jiggle", j)
+
+
 func _push() -> void:
 	if not _enabled:
 		return
+	var lift := BIB_LIFT * clampf(_speed / 9.0, 0.0, 1.0) ** 2
+	for m in _bib:
+		m.set_shader_parameter("flutter", lift)
 	for m in _mats:
 		m.set_shader_parameter("sweat", sweat)
 		if m.shader == SKIN:

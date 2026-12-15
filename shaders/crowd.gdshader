@@ -31,7 +31,11 @@ instance uniform float force_clip = -1.0;    // previews: play this clip at forc
 instance uniform float force_t = 0.0;
 
 varying flat float v_part;   // mesh part (separate islands)
-varying vec4 v_reg;          // skin, top, trousers, shoes: decided per vertex, blended -> straight seams
+varying float v_cut;         // < 0 clothed, >= 0 bare skin: a distance along the limb, interpolated, so
+                             // the sleeve / shorts hem cuts straight through the triangles (no teeth)
+varying vec3 v_kind;         // which garment where clothed: top, trousers, shoes (blended per vertex)
+varying float v_waist;       // standing height above the waistband (top above, trousers below), linear in
+                             // height across the torso/hips seam so the belt line is level
 varying vec4 v_cust;
 varying vec4 v_col;
 
@@ -95,9 +99,15 @@ void vertex() {
 	int topk = (st / 8) % 4;
 	float sleeve = topk == 0 ? 0.38 : (topk == 3 ? 0.0 : 1.0);
 	float legs = fract(seed * 3.31) < 0.18 ? 0.5 : 1.0;          // shorts
-	v_reg = seg > 5.5 ? vec4(0, 0, 0, 1) : seg > 4.5 ? (CUSTOM0.y < legs ? vec4(0, 0, 1, 0) : vec4(1, 0, 0, 0))
-		: seg > 3.5 ? vec4(1, 0, 0, 0) : seg > 2.5 ? (CUSTOM0.y < sleeve ? vec4(0, 1, 0, 0) : vec4(1, 0, 0, 0))
-		: seg > 1.5 ? vec4(0, 1, 0, 0) : vec4(1, 0, 0, 0);
+	// segments: <= 1 head / neck (skin), 2 torso (top), 3 arm (sleeve), 4 hand (skin), 5 leg, 6 shoe
+	sleeve = sleeve >= 1.0 ? 1.01 : sleeve;
+	legs = legs >= 1.0 ? 1.01 : legs;
+	bool hips = seg > 4.5 && seg < 5.5 && CUSTOM0.y > 1.05;      // 1.5 + height below the waistband
+	v_cut = seg > 5.5 || hips ? -1.0 : seg > 4.5 ? CUSTOM0.y - legs : seg > 3.5 ? 1.0
+		: seg > 2.5 ? CUSTOM0.y - sleeve : seg > 1.5 ? -1.0 : 1.0;
+	v_kind = seg > 5.5 ? vec3(0, 0, 1) : seg > 4.5 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+	// torso: along = (z - 0.90) / 0.53, the waistband at z = 0.99; hips carry the same scale below 0
+	v_waist = seg > 5.5 ? -1.0 : hips ? CUSTOM0.y - 1.5 : seg > 4.5 ? -0.002 : seg > 1.5 && seg < 2.5 ? CUSTOM0.y - 0.17 : 1.0;
 
 	vec3 p = vec3(0.0);
 	vec3 n = vec3(0.0);
@@ -154,8 +164,9 @@ void fragment() {
 		: tk < 0.85 ? vec3(0.42, 0.36, 0.24) : vec3(0.28, 0.28, 0.30);
 	vec3 shoe = fract(seed * 9.1) < 0.5 ? vec3(0.85) : vec3(0.06);
 	float part = floor(v_part + 0.5);
-	vec4 g = v_reg;
-	bool is_top = g.y > max(max(g.x, g.z), g.w);
+	bool clothed = v_cut < 0.0;
+	bool shoe_zone = v_kind.z > max(v_kind.x, v_kind.y);
+	bool is_top = clothed && !shoe_zone && v_waist >= 0.0;
 	vec3 c = skin;
 	float rough = 0.75;
 	if (part > 0.5 && part < 4.5) { c = hair; rough = 0.6; }
@@ -163,10 +174,10 @@ void fragment() {
 	else if (part > 5.5 && part < 6.5) c = mix(shirt, vec3(0.05), 0.35);                 // beanie
 	else if (part > 6.5) c = mod(floor(UV.x * 24.0), 2.0) < 1.0 ? shirt : vec3(0.95);   // scarf
 	else if (is_top) c = shirt;
-	else if (g.z > max(g.x, g.w)) c = trousers;
-	else if (g.w > g.x) c = shoe;
+	else if (clothed && !shoe_zone) c = trousers;
+	else if (clothed) c = shoe;
 	if (top == 2 && is_top && part < 0.5) { c *= 0.55; rough = 0.45; }    // jacket
-	if (face_detail && part < 0.5 && UV.y > 0.02 && g.x > 0.5) {
+	if (face_detail && part < 0.5 && UV.y > 0.02 && !clothed) {
 		vec2 f = UV;
 		float fx = f.x - 0.5;
 		if (abs(fx) < 0.25) {

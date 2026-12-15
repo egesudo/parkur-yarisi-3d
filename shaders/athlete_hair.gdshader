@@ -13,6 +13,13 @@ uniform float base_roughness : hint_range(0.0, 1.0) = 0.55;
 uniform bool brow = false;
 uniform float sweat : hint_range(0.0, 1.0) = 0.25;
 uniform float detail : hint_range(0.0, 1.0) = 1.0;
+uniform vec3 swing = vec3(0.0);    // ponytail tip offset (m, model space) from AthleteLook's spring
+
+void vertex() {
+	if (ath_region(UV2) == 10) {
+		VERTEX += swing * pow(1.0 - UV2.y, 1.4);   // 0 at the tie, full at the tip
+	}
+}
 
 void fragment() {
 	int r = ath_region(UV2);

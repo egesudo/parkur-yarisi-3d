@@ -24,6 +24,9 @@ extends RaceCourse
 @export var build_visuals := true
 @export var crowd_in_editor := false
 @export var with_obstacles := true
+## 400 m hurdles: staggered start so every lane runs the same distance, each runner stays in
+## their own lane, ten 0.914 m hurdles per lane (set from Settings.race_mode at start-up)
+@export var staggered := false
 @export var sun_direction := Vector3(0.92, -0.30, 0.22)    ## low sun over the west stand: runners on the back straight run into it
 
 const MEAS := 0.30                          ## measurement line offset from the kerb
@@ -36,6 +39,10 @@ var obstacles: TrackObstacles
 
 
 func _ready() -> void:
+	if not Engine.is_editor_hint():
+		var st := get_node_or_null(^"/root/Settings")
+		if st:
+			staggered = st.race_mode == &"400h"
 	build()
 	if not Engine.is_editor_hint():
 		for light in get_tree().get_nodes_in_group(&"sun"):
@@ -139,6 +146,58 @@ func direction_at(pos: Vector3) -> Vector3:
 	return tangent(project(pos).x)
 
 
+## radius of a lane's measurement line on the bends (lane 1: 0.30 m from the kerb, others 0.20 m
+## from their inner line, as in the rules)
+func meas_radius(lane: int) -> float:
+	return kerb_radius + (MEAS if lane <= 1 else (lane - 1) * lane_width + 0.20)
+
+
+## real metres run in `lane` from s = 0 to s (the bends are longer in the outer lanes)
+func lane_metres(s: float, lane: int) -> float:
+	var k := meas_radius(lane) / (kerb_radius + MEAS)
+	var c := bend_length()
+	var left := clampf(s, 0.0, total())
+	var out := 0.0
+	for seg in [[c, k], [straight, 1.0], [c, k], [straight, 1.0]]:
+		var take := minf(left, seg[0])
+		out += take * seg[1]
+		left -= take
+	return out
+
+
+## inverse of lane_metres: the s at which `lane` has covered m metres from s = 0
+func lane_s(m: float, lane: int) -> float:
+	var k := meas_radius(lane) / (kerb_radius + MEAS)
+	var c := bend_length()
+	var acc := 0.0
+	for seg in [[c, k], [straight, 1.0], [c, k], [straight, 1.0]]:
+		var real: float = seg[0] * seg[1]
+		if m <= real:
+			return acc + m / seg[1]
+		m -= real
+		acc += seg[0]
+	return total()
+
+
+## metres still to run in `lane` from s to the finish
+func remaining_metres(s: float, lane: int) -> float:
+	return lane_metres(total(), lane) - lane_metres(s, lane)
+
+
+## staggered start line of a lane: the same distance to the finish as lane 1 from start_s
+func lane_start_s(lane: int) -> float:
+	if not staggered:
+		return start_s
+	return lane_s(lane_metres(total(), lane) - (total() - start_s), lane)
+
+
+## switch between the standard layout and 400 m hurdles without rebuilding the stadium
+## (only before the runners are placed)
+func set_staggered(on: bool) -> void:
+	staggered = on
+	_layout()
+
+
 func lane_of(pos: Vector3) -> int:
 	return clampi(int(floor(project(pos).y / lane_width)) + 1, 1, lane_count)
 
@@ -170,6 +229,9 @@ func intro_shots() -> Array:
 
 
 func progress_of(pos: Vector3) -> float:
+	if staggered:
+		# in their own lane: by the metres that lane still has to run (the stagger evens it out)
+		return clampf(1.0 - remaining_metres(project(pos).x, lane_of(pos)) / total(), 0.0, 1.0)
 	return clampf(project(pos).x / total(), 0.0, 1.0)
 
 
@@ -195,10 +257,8 @@ func build() -> void:
 	var mid := track_width() * 0.5
 	lane_offsets = PackedFloat32Array()
 	for i in start_lanes.size():
-		var d := lane_centre(start_lanes[i])
-		lane_offsets.append(mid - d)        # + = runner's left = toward the infield
-		var f := frame(start_s, d)
-		start_transforms.append(Transform3D(f.basis, f.origin + Vector3(0, 0.1, 0)))
+		lane_offsets.append(mid - lane_centre(start_lanes[i]))    # + = runner's left = toward the infield
+	_starts()
 
 	_ground()
 	if not Engine.is_editor_hint():
@@ -237,11 +297,34 @@ func build() -> void:
 	if build_visuals:
 		StadiumBuilder.build(self, crowd_in_editor or not Engine.is_editor_hint())
 	obstacles = null
+	_obstacles()
+	built.emit()
+
+
+func _starts() -> void:
+	start_transforms.clear()
+	fixed_lanes = staggered
+	for i in start_lanes.size():
+		var f := frame(lane_start_s(start_lanes[i]), lane_centre(start_lanes[i]))
+		start_transforms.append(Transform3D(f.basis, f.origin + Vector3(0, 0.1, 0)))
+
+
+func _obstacles() -> void:
+	if obstacles:
+		remove_child(obstacles)
+		obstacles.queue_free()
+		obstacles = null
 	if with_obstacles and not Engine.is_editor_hint():
 		obstacles = TrackObstacles.new()
 		obstacles.name = "Obstacles"
 		add_child(obstacles)
 		obstacles.build(self)
+
+
+## start lines and obstacles for the current mode
+func _layout() -> void:
+	_starts()
+	_obstacles()
 	built.emit()
 
 

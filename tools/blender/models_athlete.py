@@ -947,10 +947,11 @@ def build_head(hair_style, mats):
         path = [(0.090, 1.748, 0.016), (0.104, 1.722, 0.024), (0.114, 1.684, 0.026), (0.119, 1.640, 0.022),
                 (0.119, 1.598, 0.016), (0.114, 1.562, 0.010), (0.108, 1.540, 0.004)]
         rings = [dict(c=(0.0, y, z), rx=r, rf=r * 0.85, rb=r * 0.85, w=w, x=i) for i, (y, z, r) in enumerate(path)]
-        parts.append(loft("Ponytail", rings, {"hair": mats["hair"]}, lambda x, a: "hair", segs=12, region=6))
+        parts.append(loft("Ponytail", rings, {"hair": mats["hair"]}, lambda x, a: "hair", segs=12, region=10))
     if hair_style == "bun":
         bun = ellipsoid("Bun", (0, 0.078, 1.768), (0.044, 0.04, 0.038), w, seg=20, rings=14)
         bun.data.materials.append(mats["hair"])
+        _set_region(bun, 10, lambda co: 0.3)            # a bun only bobs a little, as one piece
         tie = ellipsoid("HairTie", (0, 0.06, 1.752), (0.03, 0.012, 0.028), w, seg=14, rings=8)
         tie.rotation_euler = (math.radians(-35), 0, 0)
         apply_scale(tie)
@@ -1070,7 +1071,25 @@ def build_bib(torso, number, mats):
     parts.append(txt)
     for o in parts:
         weighted(o, {"Chest": 0.55, "Spine": 0.45})
+        _set_region(o, 11, _bib_flutter)
     return parts
+
+
+def _bib_flutter(co):
+    """how freely a point of the bib moves: pinned at the four corners and along the top,
+    the lower middle lifts in the wind (shader region 11)."""
+    u = min(max((co.x + 0.085) / 0.17, 0.0), 1.0)
+    v = min(max((co.z - 1.1475) / 0.115, 0.0), 1.0)
+    return math.sin(math.pi * u) ** 0.8 * (1.0 - v) ** 1.4
+
+
+def _set_region(obj, region, along):
+    """Region UV (shader part id, along(co)) for meshes not built by loft/_to_obj."""
+    me = obj.data
+    layer = me.uv_layers.get("Region") or me.uv_layers.new(name="Region")
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            layer.data[li].uv = (region, along(me.vertices[me.loops[li].vertex_index].co))
 
 
 # ---------------------------------------------------------------- materials / variants

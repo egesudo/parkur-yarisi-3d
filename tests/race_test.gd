@@ -15,6 +15,9 @@ func _go() -> void:
 	var path: String = args[0] if args.size() > 0 else ProjectSettings.get_setting("application/run/main_scene")
 	print("scene: ", path)
 	var rseed := int(args[1]) if args.size() > 1 else -1
+	if args.size() > 2:                     # race mode: mixed / 400h
+		root.get_node("Settings").race_mode = StringName(args[2])
+		print("mode: ", args[2])
 	var scene: Node = load(path).instantiate()
 	var mgr: RaceManager = scene.get_node("RaceManager")
 	mgr.all_ai = true

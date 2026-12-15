@@ -45,6 +45,13 @@ func _physics_process(_delta: float) -> void:
 	if target_lane == 0:
 		target_lane = course.lane_of(pos)
 	var n := course.lane_count_total()
+	if not body.controls_enabled:
+		# in the blocks / after the finish: the body zeroes its inputs before this runs (parent
+		# first), so writing them here would walk the player off the line during the intro
+		body.input_move = Vector3.ZERO
+		body.input_sprint = false
+		_update_mark(_assist_on())
+		return
 	if body.controls_enabled:
 		# keys: one press = one lane. Stick: a radial flick (> 0.55, mostly sideways) = one lane,
 		# re-armed once the stick is back near the centre, so a forward push never changes lane
@@ -59,7 +66,7 @@ func _physics_process(_delta: float) -> void:
 		elif _stick_armed and stick.length() > 0.55 and absf(stick.x) > absf(stick.y) * 1.2:
 			_stick_armed = false
 			step += signi(int(signf(stick.x)))
-		if step != 0:
+		if step != 0 and not course.fixed_lanes:
 			_set_lane(target_lane + step, n)
 	var fwd := ease_off_input if Input.is_action_pressed("move_back") else 1.0
 	body.input_move = lane_input(body, course as StadiumTrack, target_lane, fwd, lane_gain, lane_change_speed)
@@ -143,7 +150,7 @@ static func hurdle_eta(r: RunnerBody, track: StadiumTrack) -> float:
 			break
 		if (e.kind != &"hurdle" and e.kind != &"barrier") or sd.y < e.d0 - 0.35 or sd.y > e.d1 + 0.35:
 			continue
-		r.next_barrier_height = SteepleBarrier.HEIGHT if e.kind == &"barrier" else TrackHurdle.BAR_HEIGHT
+		r.next_barrier_height = e.h
 		return (ahead - 0.1 - (v * r.jump_apex_time() + 0.25)) / v
 	return INF
 

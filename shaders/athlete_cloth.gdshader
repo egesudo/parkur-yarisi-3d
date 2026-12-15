@@ -15,6 +15,18 @@ uniform int kind = 0;            // 0 lycra singlet / tights, 1 sock, 2 trim (pi
                                  // (muscle cavity included), COLOR.a = (kind + roughness) / 5
 uniform float sweat : hint_range(0.0, 1.0) = 0.25;
 uniform float detail : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 jiggle = vec2(0.0);   // same as the skin: the tights follow the leg
+uniform float flutter = 0.0;       // bib lift (m) in the running wind
+
+void vertex() {
+	VERTEX += ath_jiggle(UV2, jiggle);
+	if (ath_region(UV2) == 11) {
+		// pinned bib: the lower middle lifts off the chest and ripples (never into the body)
+		float m = 1.0 - UV2.y;
+		float w = 0.5 + 0.5 * sin(TIME * 38.0 + VERTEX.x * 45.0) * sin(TIME * 23.0 + 1.3);
+		VERTEX += vec3(0.0, 0.3, 1.0) * flutter * m * (0.35 + 0.65 * w);
+	}
+}
 
 float folds(int r, float a, float t) {
 	float h = 0.0;

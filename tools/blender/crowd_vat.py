@@ -209,14 +209,21 @@ def attributes(o):
                 d, t = _seg_dist(p, J["ank" + s], J["toe" + s])
                 best = min(best, (d / 0.04, 6, t))
             _, seg, along = best
+            if seg == 5 and p.z >= 0.99:
+                seg, along = 2, (p.z - 0.90) / 0.53     # flank above the waistband: torso (top)
             if seg == 2 and p.z < 0.99:
                 seg, along = 5, 0.0                 # hips: trousers
+            if seg == 5 and along < 0.02 and p.z > 0.80:
+                # hips (above the hip joint the leg's along is stuck at 0): store 1.5 + the standing
+                # height below the waistband (torso units; colour attributes clamp at 0), so the
+                # shader cuts the top/trousers seam on a level plane, not along the triangle edges
+                along = 1.5 + min((p.z - 0.99) / 0.53, -0.001)
         belly = 0.0
         fem = 0.0
         if seg == 2:
             belly = math.exp(-((p.z - 1.10) / 0.12) ** 2) * (1.0 if p.y < 0 else 0.35)
             fem = math.exp(-((p.z - 1.28) / 0.06) ** 2 - ((abs(p.x) - 0.08) / 0.06) ** 2) * (1.0 if p.y < -0.02 else 0.0)
-        if seg == 5 and along < 0.25:
+        if seg == 5 and (along < 0.25 or along > 1.05):        # thigh top or hips
             fem = max(fem, math.exp(-((p.z - 0.90) / 0.08) ** 2) * min(abs(p.x) / 0.15, 1.0) * 0.8)
         crowd.data[i].color = (float(seg), along, belly, fem)
         q = p - HEAD_C

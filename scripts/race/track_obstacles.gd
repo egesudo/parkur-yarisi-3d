@@ -22,6 +22,9 @@ extends Node3D
 ## (RunnerBody.add_boost) and emit RunnerBody.obstacle_passed.
 
 const APPROACH := 8.0
+const HURDLE_400 := 0.914                  ## m, men's 400 m hurdles
+const H400_FIRST := 45.0                   ## m from the start, then every 35 m: 10 hurdles,
+const H400_SPACING := 35.0                 ## the last one 40 m before the finish
 const REWARD := {&"hurdle": 0.09, &"barrier": 0.14, &"water": 0.10, &"banner": 0.12}
 
 var track: StadiumTrack
@@ -34,6 +37,9 @@ var _approach := {}                        # runner -> {entry index: stumble_cou
 
 func build(t: StadiumTrack) -> void:
 	track = t
+	if t.staggered:
+		_build_400h()
+		return
 	var lw := t.lane_width
 	var n := t.lane_count
 	# ---- bend 1: ball chutes
@@ -74,16 +80,31 @@ func build(t: StadiumTrack) -> void:
 	entries.sort_custom(func(a, b): return a.s < b.s)
 
 
-func _entry(s: float, d0: float, d1: float, kind: StringName, node: Node) -> void:
-	entries.append({"s": s, "d0": d0, "d1": d1, "kind": kind, "node": node})
+## 400 m hurdles: the hurdles stand at the same distance from each lane's (staggered) start,
+## counted back from the finish (the last 40 m are clear in every lane)
+func _build_400h() -> void:
+	var t := track
+	for lane in range(1, t.lane_count + 1):
+		var full := t.lane_metres(t.total(), lane)
+		for j in 10:
+			var to_go := (t.total() - t.start_s) - (H400_FIRST + H400_SPACING * j)
+			_hurdle(t.lane_s(full - to_go, lane), lane, HURDLE_400)
+	entries.sort_custom(func(a, b): return a.s < b.s)
 
 
-func _hurdle(s: float, lane: int) -> void:
+func _entry(s: float, d0: float, d1: float, kind: StringName, node: Node, h := -1.0) -> void:
+	if h < 0.0:
+		h = SteepleBarrier.HEIGHT if kind == &"barrier" else TrackHurdle.BAR_HEIGHT
+	entries.append({"s": s, "d0": d0, "d1": d1, "kind": kind, "node": node, "h": h})
+
+
+func _hurdle(s: float, lane: int, height := TrackHurdle.BAR_HEIGHT) -> void:
 	var h := TrackHurdle.new()
 	h.name = "Hurdle_%d_%d" % [int(s), lane]
+	h.height = height
 	h.transform = track.frame(s, track.lane_centre(lane))
 	add_child(h)
-	_entry(s + 0.1, (lane - 1) * track.lane_width, lane * track.lane_width, &"hurdle", h)
+	_entry(s + 0.1, (lane - 1) * track.lane_width, lane * track.lane_width, &"hurdle", h, height)
 
 
 ## banner over lanes [l0, l1]; a moving one carries a banner of `bw` metres travelling `travel`

@@ -38,6 +38,19 @@ int ath_region(vec2 uv2) {
 	return int(floor(uv2.x + 0.01));
 }
 
+// Soft-tissue jiggle after a foot strike: thigh and calf bellies drop and spring back.
+// jig = (left, right) displacement in metres from AthleteLook. Skin and cloth both call this
+// with the same data, so the tights move with the leg skin and no seam opens.
+vec3 ath_jiggle(vec2 uv2, vec2 jig) {
+	if (ath_region(uv2) != 2) {
+		return vec3(0.0);
+	}
+	float a = 1.0 - uv2.y;                     // 0 at the hip .. 1 at the ankle (glTF flips V)
+	float j = fract(uv2.x) > 0.25 ? jig.y : jig.x;
+	float m = exp(-pow((a - 0.24) / 0.11, 2.0)) + 0.8 * exp(-pow((a - 0.66) / 0.07, 2.0));
+	return vec3(0.0, -j * m, 0.0);
+}
+
 bool ath_right(vec2 uv2) {
 	return fract(uv2.x + 0.01) > 0.25;
 }

@@ -14,6 +14,8 @@ extends RigidBody3D
 const BAR_HEIGHT := 0.84
 const WIDTH := 1.18
 
+var height := BAR_HEIGHT      ## bar height (set before adding): 0.84 sprint hurdles, 0.914 400 m
+
 var _touched := {}            # RunnerBody -> true
 
 
@@ -35,11 +37,15 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_shape(Vector3(WIDTH, 0.07, 0.025), Vector3(0, 0.805, 0.01))        # top board
+	var k := height / BAR_HEIGHT
+	_shape(Vector3(WIDTH, 0.07, 0.025), Vector3(0, height - 0.035, 0.01))   # top board
 	for sx in [-1.0, 1.0]:
-		_shape(Vector3(0.035, 0.80, 0.035), Vector3(sx * 0.58, 0.42, 0))     # upright
+		_shape(Vector3(0.035, 0.80 * k, 0.035), Vector3(sx * 0.58, 0.42 * k, 0))   # upright
 		_shape(Vector3(0.04, 0.04, 0.70), Vector3(sx * 0.58, 0.02, -0.33))   # foot
-	add_child(AssetLibrary.instantiate("stadium/hurdle"))
+	var vis := AssetLibrary.instantiate("stadium/hurdle")
+	if vis is Node3D:
+		(vis as Node3D).scale.y = k
+	add_child(vis)
 	VisRange.apply(self, VisRange.OBSTACLE)
 	body_entered.connect(_on_body_entered)
 	sleeping = true
@@ -71,9 +77,9 @@ func _on_body_entered(body: Node) -> void:
 		return
 	var sfx := get_node_or_null(^"/root/Sfx")
 	if sfx:
-		sfx.play(&"hurdle", global_position + global_basis.y * BAR_HEIGHT, -4.0, randf_range(0.92, 1.08))
+		sfx.play(&"hurdle", global_position + global_basis.y * height, -4.0, randf_range(0.92, 1.08))
 	# legs into the bar: the feet were below the bar's top when the body touched it
-	var feet_below := BAR_HEIGHT - (r.global_position.y + r.leg_tuck - global_position.y)
+	var feet_below := height - (r.global_position.y + r.leg_tuck - global_position.y)
 	if feet_below > 0.12:
 		var rel := r.linear_velocity - linear_velocity
 		rel.y = 0.0
@@ -82,4 +88,4 @@ func _on_body_entered(body: Node) -> void:
 		# what knocks a hurdle down. Delivered at the bar, along the runner's motion.
 		var blow := rel.normalized() * clampf(rel.length() * 2.4, 8.0, 26.0)
 		sleeping = false
-		apply_impulse(blow, global_basis.y * BAR_HEIGHT)
+		apply_impulse(blow, global_basis.y * height)

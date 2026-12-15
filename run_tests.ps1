@@ -1,6 +1,6 @@
 ﻿# Runs the headless tests.  Usage:  powershell -ExecutionPolicy Bypass -File run_tests.ps1 [-Race]
 #   default : physics unit tests (runner controller) + lane racing tests (stadium) + obstacle physics + security (settings file, model paths) + player hurdle assist
-#   -Race   : also an end-to-end race with 8 AI runners (all must finish) and the hurdling
+#   -Race   : also end-to-end races with 8 AI runners (obstacle course and 400 m hurdles; all must finish) and the hurdling
 #             lead-leg check (>= 70 % of clearances led by each athlete's stronger leg)
 param([switch]$Race)
 $godot = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine*" -Recurse -Filter "Godot_v*_console.exe" | Select-Object -First 1).FullName
@@ -19,6 +19,8 @@ if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
 if ($Race) {
   & $godot --headless --path $PSScriptRoot --fixed-fps 120 -s res://tests/race_test.gd
+  if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+  & $godot --headless --path $PSScriptRoot --fixed-fps 120 -s res://tests/race_test.gd -- res://scenes/levels/stadium.tscn -1 400h
   if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
   & $godot --headless --path $PSScriptRoot --fixed-fps 120 -s res://tests/hurdle_lead_test.gd
   if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }

@@ -32,6 +32,9 @@ func length() -> float:
 ## Lane racing (stadium): the player switches lanes instead of steering freely.
 var lane_mode := false
 
+## Every runner keeps their own lane for the whole race (400 m: staggered start, no lane changes).
+var fixed_lanes := false
+
 
 ## running direction of the course at a position (flat, unit), ZERO if the course has none
 func direction_at(_pos: Vector3) -> Vector3:

@@ -75,7 +75,7 @@ func _physics_process(delta: float) -> void:
 # ------------------------------------------------------------------ lane choice
 
 func _choose_lane(sd: Vector2) -> void:
-	if _obstacle_within(sd, NO_CHANGE_ZONE):
+	if track.fixed_lanes or _obstacle_within(sd, NO_CHANGE_ZONE):
 		return
 	var cur := track.lane_of(body.global_position)
 	var others := _others()

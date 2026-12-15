@@ -13,6 +13,11 @@ uniform float base_roughness : hint_range(0.0, 1.0) = 0.52;
 uniform float sweat : hint_range(0.0, 1.0) = 0.25;
 uniform float exertion : hint_range(0.0, 1.0) = 0.0;
 uniform float detail : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 jiggle = vec2(0.0);   // soft-tissue drop (m) of the left / right leg after a foot strike
+
+void vertex() {
+	VERTEX += ath_jiggle(UV2, jiggle);
+}
 
 // one vein: around-coordinate path a(t) = a0 + slope (t - t0) + wiggle, active t0..t1
 float vein(float a, float t, float circ, float t0, float t1, float a0, float slope, float wig, float freq, float width) {

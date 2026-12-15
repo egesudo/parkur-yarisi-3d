@@ -77,7 +77,27 @@ func _ready() -> void:
 	pm.name = "PauseMenu"
 	pm.manager = self
 	add_child(pm)
-	_spawn_runners.call_deferred()
+	if ModeMenu.should_show(self):
+		# start screen first; nothing runs until a race is picked
+		set_physics_process(false)
+		var mm := ModeMenu.new()
+		mm.name = "ModeMenu"
+		mm.course = course
+		mm.chosen.connect(_on_mode_chosen)
+		add_child(mm)
+	else:
+		_spawn_runners.call_deferred()
+
+
+func _on_mode_chosen(mode: StringName) -> void:
+	var st := get_node_or_null(^"/root/Settings")
+	if st:
+		st.race_mode = mode
+	var track := course as StadiumTrack
+	if track and track.staggered != (mode == &"400h"):
+		track.set_staggered(mode == &"400h")
+	set_physics_process(true)
+	_spawn_runners()
 
 
 func _spawn_runners() -> void:
