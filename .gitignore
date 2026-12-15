@@ -1,0 +1,10 @@
+# Godot
+.godot/
+*.translation
+# exports
+build/
+*.pck
+# OS / editors
+.DS_Store
+Thumbs.db
+*.blend1

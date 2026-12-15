@@ -1,0 +1,96 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/race/course.gd" id="1_course"]
+[ext_resource type="Script" path="res://scripts/race/race_manager.gd" id="2_manager"]
+[ext_resource type="PackedScene" path="res://scenes/camera/follow_camera.tscn" id="3_cam"]
+[ext_resource type="Script" path="res://scripts/ui/race_hud.gd" id="4_hud"]
+[ext_resource type="Script" path="res://scripts/ui/debug_hud.gd" id="5_debug"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
+sky_top_color = Color(0.18, 0.42, 0.86, 1)
+sky_horizon_color = Color(0.64, 0.8, 0.96, 1)
+sky_curve = 0.12
+sky_energy_multiplier = 1.1
+ground_bottom_color = Color(0.36, 0.52, 0.78, 1)
+ground_horizon_color = Color(0.64, 0.8, 0.96, 1)
+ground_curve = 0.06
+sun_angle_max = 18.0
+sun_curve = 0.1
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("Sky_mat")
+
+[sub_resource type="Environment" id="Env_race"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 0.7
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_exposure = 1.05
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.4
+ssao_intensity = 1.6
+ssil_enabled = true
+ssil_intensity = 0.8
+glow_enabled = true
+glow_intensity = 0.55
+glow_bloom = 0.04
+glow_hdr_threshold = 1.1
+fog_enabled = true
+fog_light_color = Color(0.68, 0.8, 0.95, 1)
+fog_light_energy = 1.0
+fog_sun_scatter = 0.15
+fog_density = 0.0016
+fog_aerial_perspective = 0.55
+fog_sky_affect = 0.0
+volumetric_fog_density = 0.008
+volumetric_fog_albedo = Color(0.9, 0.95, 1, 1)
+volumetric_fog_length = 120.0
+adjustment_enabled = true
+adjustment_contrast = 1.06
+adjustment_saturation = 1.14
+
+[node name="Race" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_race")
+
+[node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
+transform = Transform3D(-0.889, -0.297, 0.349, 0, 0.762, 0.648, -0.458, 0.576, -0.677, 0, 30, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 1.35
+light_angular_distance = 1.2
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 1.2
+directional_shadow_max_distance = 160.0
+
+[node name="Course" type="Node3D" parent="."]
+script = ExtResource("1_course")
+
+[node name="FollowCamera" parent="." instance=ExtResource("3_cam")]
+
+[node name="RaceManager" type="Node" parent="."]
+script = ExtResource("2_manager")
+course_path = NodePath("../Course")
+camera_path = NodePath("../FollowCamera")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("4_hud")
+manager_path = NodePath("../RaceManager")
+
+[node name="DebugHUD" type="CanvasLayer" parent="."]
+layer = 2
+visible = false
+script = ExtResource("5_debug")
+
+[node name="Panel" type="PanelContainer" parent="DebugHUD"]
+offset_left = 16.0
+offset_top = 120.0
+
+[node name="Label" type="Label" parent="DebugHUD/Panel"]
+theme_override_font_sizes/font_size = 16

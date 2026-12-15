@@ -1,0 +1,51 @@
+; Engine configuration file.
+; Parkur Yarisi - physics-driven 3D obstacle-course race.
+
+config_version=5
+
+[application]
+
+config/name="Parkur Yarisi"
+config/description="Physics-driven 3D obstacle course race (Godot 4 + Jolt)."
+run/main_scene="res://scenes/levels/stadium.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[autoload]
+
+GameInput="*res://scripts/core/game_input.gd"
+Settings="*res://scripts/core/game_settings.gd"
+Sfx="*res://scripts/core/sfx.gd"
+Graphics="*res://scripts/core/graphics_settings.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=120
+common/max_physics_steps_per_frame=12
+3d/default_gravity=9.81
+common/physics_interpolation=true
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="runner"
+3d_physics/layer_3="obstacle"
+3d_physics/layer_4="trigger"
+
+[shader_globals]
+
+crowd_time={
+"type": "float",
+"value": 0.0
+}
