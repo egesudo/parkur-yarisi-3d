@@ -28,6 +28,7 @@ window/stretch/mode="canvas_items"
 3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=120
 common/max_physics_steps_per_frame=12
+common/max_physics_steps_per_frame.web=4
 3d/default_gravity=9.81
 common/physics_interpolation=true
 

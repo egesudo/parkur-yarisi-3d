@@ -1,10 +1,11 @@
 class_name RaceHUD
 extends CanvasLayer
 ## In-race UI, built in code:
-##   top-left   position card  "2 / 4"
+##   top-left   position card  "2 / 4", live standings tower under it (gap to the leader, time once in)
 ##   top-centre course progress track with a marker per runner (player highlighted)
 ##   top-right  race timer
-##   centre     countdown (3, 2, 1, KOŞ!) and short messages (FİNİŞ!, Kontrol noktası)
+##   centre     countdown (3, 2, 1, KOŞ!) and the intro title
+##   lower third finish strip for the player: place, time, gap to the personal best
 ##   results    standings table + podium hint, Enter to race again
 ## Lane courses (stadium) add:
 ##   bottom-centre  stamina bar, boost charges, lane strip (current + target lane)
@@ -38,6 +39,12 @@ var _tip_t := 0.0
 var _tips_done := {}
 var _extra: Label
 var _hooked := false
+var _tower: PanelContainer
+var _tower_rows: Array = []                 # [place, swatch, name, gap] labels per row
+var _finish: PanelContainer
+var _finish_main: Label
+var _finish_sub: Label
+var _finish_t := 0.0
 
 const INK := Color(0.06, 0.07, 0.1, 0.78)
 const ACCENT := Color(1.0, 0.78, 0.2)
@@ -121,6 +128,38 @@ func _build() -> void:
 	_pos_small.text = "/ 4"
 	_pos_small.size_flags_vertical = Control.SIZE_SHRINK_END
 	hb.add_child(_pos_small)
+
+	# live standings tower (rows are made when the runners exist)
+	_tower = PanelContainer.new()
+	var ts := _panel(14)
+	ts.content_margin_left = 12
+	ts.content_margin_right = 14
+	_tower.add_theme_stylebox_override("panel", ts)
+	_tower.position = Vector2(24, 128)
+	_tower.custom_minimum_size = Vector2(286, 0)
+	_tower.visible = false
+	root.add_child(_tower)
+	_tower.add_child(VBoxContainer.new())
+
+	# player's finish strip (TV-style lower third: the finish itself stays visible)
+	_finish = PanelContainer.new()
+	var fs := _panel(18)
+	fs.content_margin_left = 34
+	fs.content_margin_right = 34
+	_finish.add_theme_stylebox_override("panel", fs)
+	# placed in _process: centred, lower third (faces stay visible in the finish broadcast shot)
+	_finish.custom_minimum_size = Vector2(560, 0)
+	_finish.modulate.a = 0.0
+	root.add_child(_finish)
+	var fv := VBoxContainer.new()
+	fv.add_theme_constant_override("separation", 0)
+	_finish.add_child(fv)
+	_finish_main = _label(58, ACCENT, 12)
+	_finish_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fv.add_child(_finish_main)
+	_finish_sub = _label(26, Color(1, 1, 1, 0.92), 6)
+	_finish_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fv.add_child(_finish_sub)
 
 	# progress track
 	_track = ProgressTrack.new()
@@ -225,8 +264,14 @@ func _process(delta: float) -> void:
 		return
 	if not _hooked:
 		_hook_player()
-	var pos := manager.position_of(manager.player)
-	_pos_big.text = str(pos)
+	var order := manager.standings()
+	_pos_big.text = str(order.find(manager.player) + 1)
+	_update_tower(order)
+	if _finish_t > 0.0:
+		_finish_t -= delta
+		_finish.modulate.a = clampf(_finish_t * 2.0, 0.0, minf(1.0, (4.2 - _finish_t) * 4.0))
+		var vp := get_viewport().get_visible_rect().size     # lower third, just above the energy panel
+		_finish.position = Vector2((vp.x - _finish.size.x) * 0.5, vp.y - 156.0 - _finish.size.y)
 	if _energy.visible and manager.state == RaceManager.RaceState.RACING and manager.race_time > 10.0:
 		_hint.modulate.a = move_toward(_hint.modulate.a, 0.0, delta)
 	if _energy.visible:
@@ -249,7 +294,7 @@ func _process(delta: float) -> void:
 		_update_fp_fx(p, delta)
 		_update_tips(p, delta)
 	_pos_small.text = "/ %d" % manager.runners.size()
-	_timer.text = _fmt_time(manager.race_time)
+	_timer.text = _fmt_time(manager.finish_times.get(manager.player, manager.race_time))   # stops at your finish
 	_track.queue_redraw()
 	if _toast_t > 0.0:
 		_toast_t -= delta
@@ -269,8 +314,8 @@ func _hook_player() -> void:
 	_to_go.visible = lane
 	if lane:
 		_hint.text = "A/D şerit\nShift depar · S yavaşla\nSpace zıpla · Ctrl kay\nE hız patlaması · R geri dön\nC kamera · Esc menü"
-		_hint.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_hint.position = Vector2(26, 140)
+		_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_hint.position = Vector2(26, -160)   # bottom-left: the top-left belongs to the standings
 	p.exhausted.connect(func(): toast("Nefes nefese! Depar için soluklan", 2.0))
 	p.boost_fired.connect(func(): _energy.flash = 1.0)
 	p.boost_gained.connect(func(_m): _energy.gain_flash = 1.0)
@@ -307,12 +352,59 @@ func _on_tick(v: int) -> void:
 
 
 func _on_runner_finished(r: RunnerBody, place: int, time: float) -> void:
-	if r == manager.player:
-		_center.text = "FİNİŞ!  %d." % place
-		_center.add_theme_color_override("font_color", ACCENT)
-		_center_t = 2.5
-	else:
-		toast("%s bitirdi — %d. (%s)" % [r.display_name, place, _fmt_time(time)])
+	if r != manager.player:
+		return                                   # rivals: their time appears in the standings tower
+	_finish_main.text = "FİNİŞ  ·  %d." % place
+	var sub := _fmt_time(time)
+	var key := get_tree().current_scene.scene_file_path if get_tree().current_scene else ""
+	var records: Dictionary = get_node(^"/root/Settings").records
+	if not manager.all_ai and records.has(key):
+		var d: float = time - records[key]
+		sub += "   ·   rekor %s%.2f sn" % ["+" if d >= 0.0 else "−", absf(d)]
+	_finish_sub.text = sub
+	_finish_sub.add_theme_color_override("font_color", ACCENT if sub.contains("−") else Color(1, 1, 1, 0.92))
+	_finish_t = 4.2
+
+
+## Standings tower: place, colour, name, gap to the leader in metres (time once finished).
+func _update_tower(order: Array) -> void:
+	_tower.visible = manager.state == RaceManager.RaceState.RACING and order.size() > 1
+	if not _tower.visible:
+		return
+	var box := _tower.get_child(0) as VBoxContainer
+	while _tower_rows.size() < order.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var place := _label(20, Color.WHITE, 5)
+		place.custom_minimum_size = Vector2(24, 0)
+		place.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var sw := ColorRect.new()
+		sw.custom_minimum_size = Vector2(6, 20)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var name_l := _label(20, Color.WHITE, 5)
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var gap := _label(19, Color(1, 1, 1, 0.8), 5)
+		gap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		for c in [place, sw, name_l, gap]:
+			row.add_child(c)
+		box.add_child(row)
+		_tower_rows.append([place, sw, name_l, gap])
+	var length := manager.course.length()
+	var lead := manager.progress_of(order[0])
+	for i in order.size():
+		var r: RunnerBody = order[i]
+		var cells: Array = _tower_rows[i]
+		var me := r == manager.player
+		cells[0].text = str(i + 1)
+		cells[1].color = r.get_meta(&"color", Color.WHITE)
+		cells[2].text = r.display_name
+		cells[2].add_theme_color_override("font_color", ACCENT if me else Color.WHITE)
+		if manager.finish_times.has(r):
+			cells[3].text = _fmt_time(manager.finish_times[r])
+		elif i == 0:
+			cells[3].text = "lider"
+		else:
+			cells[3].text = "+%.1f m" % ((lead - manager.progress_of(r)) * length)
 
 
 func _update_fp_fx(p: RunnerBody, delta: float) -> void:
