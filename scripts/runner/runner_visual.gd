@@ -58,6 +58,12 @@ var _phase := 0.0                      # gait phase of the loco blend, tracked a
 var _stride_k := 1.0                   # athlete height / clip design height: taller = longer stride
 var _acc_fwd := 0.0                    # smoothed forward acceleration (m/s^2)
 var _land_dip := 0.0                   # trunk pitch after a landing (rad), decays
+## beyond this distance from the camera the athlete casts no shadow (a few pixels tall: the
+## shadow passes cost more than they show)
+const SHADOW_FAR := 35.0
+var _shadow_meshes: Array[GeometryInstance3D] = []
+var _shadow_saved: Array = []          # casting mode per mesh while switched off, else empty
+var _shadow_t := 0.0
 
 ## design speed (m/s) and cycle time (s per 2 steps) of the generated gait clips (LOCO)
 const GAIT_SPEED := {"jog": 4.0, "run": 7.5, "sprint": 10.2}
@@ -87,6 +93,8 @@ func _ready() -> void:
 	body.landed.connect(_on_landed)
 	body.jumped.connect(func(): _squash = -0.1 * (0.25 if animated else 1.0))
 	_setup_animation()
+	for g in model.find_children("*", "GeometryInstance3D", true, false):
+		_shadow_meshes.append(g as GeometryInstance3D)
 	var sk := model.find_children("*", "Skeleton3D", true, false)
 	if animated and not sk.is_empty():
 		_skel = sk[0]
@@ -361,6 +369,7 @@ func _physics_process(delta: float) -> void:
 		target_lean = Vector2.ZERO
 	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta))
 
+	_update_shadow(delta)
 	if animated:
 		_update_animation()
 		if has_foot_contacts():
@@ -376,6 +385,25 @@ func _physics_process(delta: float) -> void:
 	_land_dip = lerpf(_land_dip, 0.0, 1.0 - exp(-7.0 * delta))
 	pose.rotation.x = _lean.x + _pose_tilt + _land_dip
 	pose.rotation.z = _lean.y + (sin(_wobble_t * 0.7) * 0.3 if (not animated and body.state == RunnerBody.State.STUMBLING) else 0.0)
+
+
+func _update_shadow(delta: float) -> void:
+	_shadow_t -= delta
+	if _shadow_t > 0.0:
+		return
+	_shadow_t = 0.3
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var far := cam.global_position.distance_to(global_position) > SHADOW_FAR
+	if far and _shadow_saved.is_empty():
+		for g in _shadow_meshes:
+			_shadow_saved.append(g.cast_shadow)
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif not far and not _shadow_saved.is_empty():
+		for i in _shadow_meshes.size():
+			_shadow_meshes[i].cast_shadow = _shadow_saved[i]
+		_shadow_saved.clear()
 
 
 func _procedural_pose(delta: float) -> void:

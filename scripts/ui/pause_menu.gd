@@ -133,6 +133,26 @@ func _build() -> void:
 	hb.tooltip_text = "Pistte ideal kalkış çizgisi; biraz erken basılan sıçrama ideal noktaya ertelenir"
 	hb.item_selected.connect(func(i: int): _cfg().set_value("hurdle_assist", 1.0 if i == 0 else 0.0))
 	ha.add_child(hb)
+	var pr := _row("Adın / bayrağın")
+	var ne := LineEdit.new()
+	ne.text = _cfg().player_name
+	ne.max_length = GameSettings.NAME_MAX
+	ne.custom_minimum_size = Vector2(170, 0)
+	var fb := OptionButton.new()
+	for code in Flags.CODES:
+		fb.add_item("%s  %s" % [code, Flags.NAMES[code]])
+	fb.selected = maxi(Flags.CODES.find(_cfg().player_flag), 0)
+	var apply_profile := func():
+		_cfg().set_profile(ne.text, Flags.CODES[fb.selected])
+		var pl: RunnerBody = manager.player if manager else null
+		if pl and not manager.all_ai:
+			pl.display_name = _cfg().player_name
+			pl.set_meta(&"flag", _cfg().player_flag)
+	ne.text_submitted.connect(func(_t: String): apply_profile.call())
+	ne.focus_exited.connect(apply_profile)
+	fb.item_selected.connect(func(_i: int): apply_profile.call())
+	pr.add_child(ne)
+	pr.add_child(fb)
 	var gfx := get_node_or_null(^"/root/Graphics")
 	if gfx:
 		var q := _row("Grafik kalitesi")

@@ -17,15 +17,16 @@ enum RaceState { COUNTDOWN, RACING, RESULTS, INTRO }
 
 const RUNNER_SCENE := preload("res://scenes/runner/runner.tscn")
 const ROSTER := [
-	# name           character id                 skill  ai     lane-race style (LaneRacerAI)
-	["Sen", "characters/runner_player", 1.0, false, &"balanced"],
-	["Kıvılcım", "characters/runner_ai1", 0.92, true, &"front"],
-	["Bora", "characters/runner_ai2", 0.82, true, &"draft"],
-	["Zeytin", "characters/runner_ai3", 0.7, true, &"careful"],
-	["Çınar", "characters/runner_ai4", 0.88, true, &"balanced"],
-	["Defne", "characters/runner_ai5", 0.85, true, &"front"],
-	["Poyraz", "characters/runner_ai6", 0.78, true, &"draft"],
-	["Rüzgâr", "characters/runner_ai7", 0.64, true, &"careful"],
+	# name           character id                 skill  ai     lane-race style   flag (Flags)
+	# (the player's name and flag come from the settings: Settings.player_name / player_flag)
+	["Sen", "characters/runner_player", 1.0, false, &"balanced", "TR"],
+	["R. Silva", "characters/runner_ai1", 0.92, true, &"front", "BR"],
+	["A. Lindqvist", "characters/runner_ai2", 0.82, true, &"draft", "SE"],
+	["K. Thompson", "characters/runner_ai3", 0.7, true, &"careful", "JM"],
+	["L. García", "characters/runner_ai4", 0.88, true, &"balanced", "ES"],
+	["D. Müller", "characters/runner_ai5", 0.85, true, &"front", "DE"],
+	["C. Okafor", "characters/runner_ai6", 0.78, true, &"draft", "NG"],
+	["E. Rossi", "characters/runner_ai7", 0.64, true, &"careful", "IT"],
 ]
 ## start slot of each ROSTER entry: the stronger runners in the middle lanes, as in a real final.
 ## Courses with fewer start slots (the sky course: 4) race the first ROSTER entries in SLOTS_4.
@@ -84,9 +85,21 @@ func _spawn_runners() -> void:
 	for i in mini(ROSTER.size(), lanes.size()):
 		var entry: Array = ROSTER[i]
 		var r: RunnerBody = RUNNER_SCENE.instantiate()
-		r.name = "Runner_%s" % entry[0]
+		r.name = "Runner_%d" % i                  # display names may hold "." (not allowed in node names)
 		r.character_id = entry[1]
 		r.display_name = entry[0]
+		r.set_meta(&"flag", entry[5])
+		# the collision body matches the athlete: capsule as tall as the model, radius and mass
+		# from the athlete's build (heavier runners hold their line better in contact)
+		var look := AssetLibrary.get_entry(entry[1])
+		var kg := clampf(float(look.get("body_mass", 70.0)), 45.0, 110.0)
+		r.standing_height = clampf(float(look.get("target_height", 1.8)), 1.55, 2.05)
+		r.body_mass = kg
+		r.radius = 0.32 * pow(kg / 70.0, 1.0 / 3.0)
+		var st := get_node_or_null(^"/root/Settings")
+		if i == 0 and st and not all_ai:
+			r.display_name = st.player_name
+			r.set_meta(&"flag", st.player_flag)
 		r.lane_index = lanes[i]
 		var start := course.start_transforms[r.lane_index]
 		r.transform = Transform3D(Basis(), start.origin)   # the body never rotates; the visual turns

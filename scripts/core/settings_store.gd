@@ -90,6 +90,19 @@ static func get_bool(section: String, key: String, def: bool) -> bool:
 	return v if v is bool else def
 
 
+## A text of at most `max_len` characters, control characters removed; `def` when missing / not text.
+static func get_string(section: String, key: String, def: String, max_len: int) -> String:
+	var v = _section(section).get(key)
+	if not v is String:
+		return def
+	var out := ""
+	for ch in (v as String):
+		if ch.unicode_at(0) >= 32 and ch.unicode_at(0) != 127:
+			out += ch
+	out = out.strip_edges().left(max_len)
+	return out if not out.is_empty() else def
+
+
 static func get_dict(section: String, key: String) -> Dictionary:
 	var v = _section(section).get(key)
 	return v if v is Dictionary else {}

@@ -36,9 +36,19 @@ func _approach(eta: float) -> bool:
 	return false
 
 
-## press jump now; returns [seconds until the take-off, stumbles during the clearance]
+## the hurdle the player is running at (first one ahead in its lane)
+func _next_hurdle() -> TrackHurdle:
+	var track := mgr.course as StadiumTrack
+	var sd := track.project(p.global_position)
+	for e: Dictionary in track.obstacles.entries:
+		if e.s > sd.x and e.kind == &"hurdle" and sd.y >= e.d0 and sd.y <= e.d1:
+			return e.node as TrackHurdle
+	return null
+
+
+## press jump now; returns [seconds until the take-off, 1 if the legs hit the hurdle]
 func _early_jump() -> Array:
-	var st0 := p.stumble_count
+	var h := _next_hurdle()
 	Input.action_press("jump")
 	var t := 0.0
 	var took := -1.0
@@ -49,7 +59,7 @@ func _early_jump() -> Array:
 		if took < 0.0 and not p.is_grounded:
 			took = t
 		t += 1.0 / 120.0
-	return [took, p.stumble_count - st0]
+	return [took, 1 if (h == null or h.touched_by(p)) else 0]
 
 
 func _go() -> void:
@@ -71,7 +81,7 @@ func _go() -> void:
 	_check("an early press is held to the ideal take-off", await _approach(0.12))
 	var r := await _early_jump()
 	_check("... and it jumps at the ideal point", r[0] > 0.07 and r[0] < 0.14, "took off after %.3f s" % r[0])
-	_check("... and clears the barrier", r[1] == 0, "stumbles %d" % r[1])
+	_check("... and clears the hurdle (legs never touch it)", r[1] == 0)
 
 	if st:
 		st.set_value("hurdle_assist", 0.0)

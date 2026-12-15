@@ -23,6 +23,9 @@ const RANGES := {
 var values := {}
 var tips_seen := false
 var records := {}                               # course scene path -> best time (s)
+const NAME_MAX := 16
+var player_name := "Sen"                        ## shown in the standings
+var player_flag := "TR"                         ## Flags code
 
 
 func _ready() -> void:
@@ -31,6 +34,23 @@ func _ready() -> void:
 		values[k] = SettingsStore.get_number(r[0], k, r[1], r[2], r[3])
 	tips_seen = SettingsStore.get_bool("progress", "tips_seen", false)
 	records = clean_records(SettingsStore.get_dict("progress", "records"))
+	player_name = SettingsStore.get_string("profile", "name", "Sen", NAME_MAX)
+	player_flag = SettingsStore.get_string("profile", "flag", "TR", 2)
+	if not Flags.is_valid(player_flag):
+		player_flag = "TR"
+
+
+## Player name (trimmed, at most NAME_MAX characters, never empty) and flag for the standings.
+func set_profile(new_name: String, flag: String) -> void:
+	var n := ""
+	for ch in new_name:
+		if ch.unicode_at(0) >= 32:
+			n += ch
+	n = n.strip_edges().left(NAME_MAX)
+	player_name = n if not n.is_empty() else "Sen"
+	player_flag = flag if Flags.is_valid(flag) else player_flag
+	changed.emit()
+	save()
 
 
 ## Keeps only "res://...": positive finite time entries (at most MAX_RECORDS).
@@ -86,4 +106,6 @@ func save() -> void:
 		SettingsStore.put(RANGES[k][0], k, values[k])
 	SettingsStore.put("progress", "tips_seen", tips_seen)
 	SettingsStore.put("progress", "records", records)
+	SettingsStore.put("profile", "name", player_name)
+	SettingsStore.put("profile", "flag", player_flag)
 	SettingsStore.save()

@@ -51,6 +51,11 @@ func _init() -> void:
 	load_text('{"progress": {"tips_seen": "yes"}}')
 	check("bool of wrong type -> default", SettingsStore.get_bool("progress", "tips_seen", false) == false)
 
+	load_text('{"profile": {"name": "  Ege\\u0000\\u001b[31m Kaya with a very long name ", "flag": 42}}')
+	var nm := SettingsStore.get_string("profile", "name", "Sen", 16)
+	check("name: control characters removed, length capped", nm.length() <= 16 and not nm.contains(String.chr(27)) and nm.begins_with("Ege"), nm)
+	check("name/flag of wrong type -> default", SettingsStore.get_string("profile", "flag", "TR", 2) == "TR")
+
 	load_text(" ".repeat(SettingsStore.MAX_BYTES + 10) + '{"audio": {"master": 0.1}}')
 	check("oversized file ignored", SettingsStore.get_number("audio", "master", 0.8, 0, 1) == 0.8)
 

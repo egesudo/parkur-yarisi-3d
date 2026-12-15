@@ -1,16 +1,14 @@
 class_name RaceHUD
 extends CanvasLayer
-## In-race UI, built in code:
-##   top-left   position card  "2 / 4", live standings tower under it (gap to the leader, time once in)
-##   top-centre course progress track with a marker per runner (player highlighted)
-##   top-right  race timer
-##   centre     countdown (3, 2, 1, KOŞ!) and the intro title
-##   lower third finish strip for the player: place, time, gap to the personal best
-##   results    standings table + podium hint, Enter to race again
-## Lane courses (stadium) add:
-##   bottom-centre  stamina bar, boost charges, lane strip (current + target lane)
-##   under track    metres to go
-##   bottom-right   mini map of the oval with every runner
+## In-race UI, built in code (broadcast style, bold italic):
+##   top-left     standings: place, flag, name, gap to the leader in seconds (time once in)
+##   top-right    place "1 / 8" and the race timer under a stopwatch
+##   right edge   upright mini map of the course with every runner and the finish flag
+##   bottom-left  stamina: runner badge + bar; boost charges and the lane strip under it
+##   bottom-right distance to go
+##   centre       countdown (3, 2, 1, KOŞ!) and the intro title
+##   lower third  finish strip for the player: place, time, gap to the personal best
+##   results      standings table + podium hint, Enter to race again
 
 @export var manager_path: NodePath
 
@@ -19,17 +17,17 @@ var manager: RaceManager
 var _pos_big: Label
 var _pos_small: Label
 var _timer: Label
+var _board: Standings
+var _dist: DistancePanel
 var _center: Label
 var _toast: Label
 var _quality: Label
-var _track: ProgressTrack
 var _results: PanelContainer
 var _results_rows: VBoxContainer
 var _toast_t := 0.0
 var _center_t := 0.0
 var _energy: EnergyPanel
 var _map: MiniMap
-var _to_go: Label
 var _hint: Label
 var _speed_fx: ColorRect
 var _fx_k := 0.0
@@ -39,8 +37,6 @@ var _tip_t := 0.0
 var _tips_done := {}
 var _extra: Label
 var _hooked := false
-var _tower: PanelContainer
-var _tower_rows: Array = []                 # [place, swatch, name, gap] labels per row
 var _finish: PanelContainer
 var _finish_main: Label
 var _finish_sub: Label
@@ -48,6 +44,20 @@ var _finish_t := 0.0
 
 const INK := Color(0.06, 0.07, 0.1, 0.78)
 const ACCENT := Color(1.0, 0.78, 0.2)
+const NAVY := Color(0.04, 0.07, 0.16, 0.8)
+const BLUE := Color(0.13, 0.42, 0.95)
+
+static var _italic: FontVariation
+
+
+## bold italic face for the broadcast graphics (the bundled font, slanted and emboldened)
+static func italic() -> FontVariation:
+	if _italic == null:
+		_italic = FontVariation.new()
+		_italic.base_font = ThemeDB.fallback_font
+		_italic.variation_embolden = 0.7
+		_italic.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.2, 1), Vector2.ZERO)
+	return _italic
 
 
 func _ready() -> void:
@@ -77,8 +87,10 @@ func _panel(rounded := 16) -> StyleBoxFlat:
 	return sb
 
 
-func _label(size: int, color := Color.WHITE, outline := 10) -> Label:
+func _label(size: int, color := Color.WHITE, outline := 10, slanted := false) -> Label:
 	var l := Label.new()
+	if slanted:
+		l.add_theme_font_override("font", italic())
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0.03, 0.03, 0.05))
@@ -113,33 +125,42 @@ func _build() -> void:
 	_tip.modulate.a = 0.0
 	root.add_child(_tip)
 
-	# position card
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _panel(20))
-	card.position = Vector2(24, 20)
-	root.add_child(card)
+	# standings (top-left)
+	_board = Standings.new()
+	_board.manager = manager
+	_board.position = Vector2(22, 20)
+	_board.visible = false
+	root.add_child(_board)
+
+	# place + timer (top-right)
+	var pv := VBoxContainer.new()
+	pv.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	pv.position = Vector2(-280, 6)
+	pv.custom_minimum_size = Vector2(256, 0)
+	pv.add_theme_constant_override("separation", -10)
+	root.add_child(pv)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	card.add_child(hb)
-	_pos_big = _label(64, ACCENT, 12)
+	hb.alignment = BoxContainer.ALIGNMENT_END
+	hb.add_theme_constant_override("separation", 20)        # the slanted digit leans over the gap
+	pv.add_child(hb)
+	_pos_big = _label(86, ACCENT, 12, true)
 	_pos_big.text = "1"
 	hb.add_child(_pos_big)
-	_pos_small = _label(30, Color(1, 1, 1, 0.85), 8)
-	_pos_small.text = "/ 4"
+	_pos_small = _label(52, Color.WHITE, 10, true)
+	_pos_small.text = "/ 8"
 	_pos_small.size_flags_vertical = Control.SIZE_SHRINK_END
 	hb.add_child(_pos_small)
-
-	# live standings tower (rows are made when the runners exist)
-	_tower = PanelContainer.new()
-	var ts := _panel(14)
-	ts.content_margin_left = 12
-	ts.content_margin_right = 14
-	_tower.add_theme_stylebox_override("panel", ts)
-	_tower.position = Vector2(24, 128)
-	_tower.custom_minimum_size = Vector2(286, 0)
-	_tower.visible = false
-	root.add_child(_tower)
-	_tower.add_child(VBoxContainer.new())
+	var th := HBoxContainer.new()
+	th.alignment = BoxContainer.ALIGNMENT_END
+	th.add_theme_constant_override("separation", 10)
+	pv.add_child(th)
+	var watch := Stopwatch.new()
+	watch.custom_minimum_size = Vector2(34, 40)
+	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	th.add_child(watch)
+	_timer = _label(38, Color.WHITE, 10, true)
+	_timer.text = "00:00.00"
+	th.add_child(_timer)
 
 	# player's finish strip (TV-style lower third: the finish itself stays visible)
 	_finish = PanelContainer.new()
@@ -160,27 +181,6 @@ func _build() -> void:
 	_finish_sub = _label(26, Color(1, 1, 1, 0.92), 6)
 	_finish_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	fv.add_child(_finish_sub)
-
-	# progress track
-	_track = ProgressTrack.new()
-	_track.manager = manager
-	_track.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_track.custom_minimum_size = Vector2(720, 64)
-	_track.size = Vector2(720, 64)
-	_track.position = Vector2(-360, 24)
-	root.add_child(_track)
-
-	# timer
-	var tp := PanelContainer.new()
-	tp.add_theme_stylebox_override("panel", _panel(14))
-	tp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tp.position = Vector2(-220, 24)
-	tp.custom_minimum_size = Vector2(196, 0)
-	root.add_child(tp)
-	_timer = _label(34)
-	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer.text = "00:00.00"
-	tp.add_child(_timer)
 
 	# centre texts
 	_center = _label(150, Color.WHITE, 24)
@@ -208,25 +208,25 @@ func _build() -> void:
 	_hint.position = Vector2(24, -40)
 	root.add_child(_hint)
 
+	# distance to go (bottom-right), every course
+	_dist = DistancePanel.new()
+	_dist.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_dist.size = Vector2(330, 104)
+	_dist.position = Vector2(-330, -128)
+	root.add_child(_dist)
+
 	# lane-race widgets (shown once we know the course is a lane course)
-	_to_go = _label(26, Color(1, 1, 1, 0.92), 8)
-	_to_go.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_to_go.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_to_go.size = Vector2(300, 36)
-	_to_go.position = Vector2(-150, 92)
-	_to_go.visible = false
-	root.add_child(_to_go)
 	_energy = EnergyPanel.new()
-	_energy.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_energy.size = Vector2(460, 112)
-	_energy.position = Vector2(-230, -132)
+	_energy.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_energy.size = Vector2(470, 118)
+	_energy.position = Vector2(20, -140)
 	_energy.visible = false
 	root.add_child(_energy)
 	_map = MiniMap.new()
 	_map.manager = manager
-	_map.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_map.size = Vector2(300, 190)
-	_map.position = Vector2(-324, -214)
+	_map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_map.size = Vector2(140, 270)
+	_map.position = Vector2(-168, 168)
 	_map.visible = false
 	root.add_child(_map)
 
@@ -266,7 +266,13 @@ func _process(delta: float) -> void:
 		_hook_player()
 	var order := manager.standings()
 	_pos_big.text = str(order.find(manager.player) + 1)
-	_update_tower(order)
+	_board.visible = manager.state == RaceManager.RaceState.RACING and order.size() > 1
+	if _board.visible:
+		_board.update(order, delta)
+	var p0 := manager.player
+	_dist.metres = manager.course.length() * (1.0 - manager.progress_of(p0))
+	_dist.finished = manager.finish_order.has(p0)
+	_dist.queue_redraw()
 	if _finish_t > 0.0:
 		_finish_t -= delta
 		_finish.modulate.a = clampf(_finish_t * 2.0, 0.0, minf(1.0, (4.2 - _finish_t) * 4.0))
@@ -288,14 +294,11 @@ func _process(delta: float) -> void:
 		_energy.lanes = manager.course.lane_count_total()
 		_energy.color = p.get_meta(&"color", Color.WHITE)
 		_energy.queue_redraw()
-		var left := manager.course.length() * (1.0 - manager.progress_of(p))
-		_to_go.text = "FİNİŞ" if manager.finish_order.has(p) else "%d m" % int(ceil(left))
 		_map.queue_redraw()
 		_update_fp_fx(p, delta)
 		_update_tips(p, delta)
 	_pos_small.text = "/ %d" % manager.runners.size()
 	_timer.text = _fmt_time(manager.finish_times.get(manager.player, manager.race_time))   # stops at your finish
-	_track.queue_redraw()
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
@@ -311,11 +314,10 @@ func _hook_player() -> void:
 	var lane := manager.course.lane_mode
 	_energy.visible = lane
 	_map.visible = lane and not manager.course.map_outline().is_empty()
-	_to_go.visible = lane
 	if lane:
 		_hint.text = "A/D şerit\nShift depar · S yavaşla\nSpace zıpla · Ctrl kay\nE hız patlaması · R geri dön\nC kamera · Esc menü"
 		_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		_hint.position = Vector2(26, -160)   # bottom-left: the top-left belongs to the standings
+		_hint.position = Vector2(26, -268)   # above the stamina panel: the top-left belongs to the standings
 	p.exhausted.connect(func(): toast("Nefes nefese! Depar için soluklan", 2.0))
 	p.boost_fired.connect(func(): _energy.flash = 1.0)
 	p.boost_gained.connect(func(_m): _energy.gain_flash = 1.0)
@@ -366,47 +368,6 @@ func _on_runner_finished(r: RunnerBody, place: int, time: float) -> void:
 	_finish_t = 4.2
 
 
-## Standings tower: place, colour, name, gap to the leader in metres (time once finished).
-func _update_tower(order: Array) -> void:
-	_tower.visible = manager.state == RaceManager.RaceState.RACING and order.size() > 1
-	if not _tower.visible:
-		return
-	var box := _tower.get_child(0) as VBoxContainer
-	while _tower_rows.size() < order.size():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var place := _label(20, Color.WHITE, 5)
-		place.custom_minimum_size = Vector2(24, 0)
-		place.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(6, 20)
-		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var name_l := _label(20, Color.WHITE, 5)
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var gap := _label(19, Color(1, 1, 1, 0.8), 5)
-		gap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		for c in [place, sw, name_l, gap]:
-			row.add_child(c)
-		box.add_child(row)
-		_tower_rows.append([place, sw, name_l, gap])
-	var length := manager.course.length()
-	var lead := manager.progress_of(order[0])
-	for i in order.size():
-		var r: RunnerBody = order[i]
-		var cells: Array = _tower_rows[i]
-		var me := r == manager.player
-		cells[0].text = str(i + 1)
-		cells[1].color = r.get_meta(&"color", Color.WHITE)
-		cells[2].text = r.display_name
-		cells[2].add_theme_color_override("font_color", ACCENT if me else Color.WHITE)
-		if manager.finish_times.has(r):
-			cells[3].text = _fmt_time(manager.finish_times[r])
-		elif i == 0:
-			cells[3].text = "lider"
-		else:
-			cells[3].text = "+%.1f m" % ((lead - manager.progress_of(r)) * length)
-
-
 func _update_fp_fx(p: RunnerBody, delta: float) -> void:
 	var cam := manager.camera
 	var fp_on := cam != null and cam.mode == FollowCamera.Mode.FIRST_PERSON and cam.is_on_air()
@@ -422,7 +383,7 @@ func _update_fp_fx(p: RunnerBody, delta: float) -> void:
 	mat.set_shader_parameter("aspect", _speed_fx.size.x / maxf(_speed_fx.size.y, 1.0))
 	_speed_fx.visible = cur > 0.01
 	_rivals.first_person = fp_on
-	_rivals.left_top = _tower.position.y + _tower.size.y + 30.0 if _tower.visible else 0.0
+	_rivals.left_top = _board.position.y + _board.size.y + 30.0 if _board.visible else 0.0
 	_rivals.visible = racing
 	_rivals.queue_redraw()
 
@@ -494,191 +455,6 @@ func _on_results(results: Array) -> void:
 	_results.visible = true
 
 
-func toast(text: String, seconds := 2.5) -> void:
-	_toast.text = text
-	_toast_t = seconds
-
-
-func _show_quality(name: String) -> void:
-	_quality.text = "Grafik kalitesi: %s" % name
-	_quality.modulate.a = 1.0
-	var tw := create_tween()
-	tw.tween_interval(1.5)
-	tw.tween_property(_quality, "modulate:a", 0.0, 0.6)
-
-
-static func _fmt_time(t: float) -> String:
-	if t < 0.0:
-		return "--:--.--"
-	var m := int(t / 60.0)
-	var s := fmod(t, 60.0)
-	return "%02d:%05.2f" % [m, s]
-
-
-# ------------------------------------------------------------------ energy panel
-
-class EnergyPanel:
-	extends Control
-	var stamina := 1.0
-	var winded := false
-	var sprinting := false
-	var boost := 0.0
-	var segments := 3
-	var draft := 0.0
-	var lane := 0
-	var target_lane := 0
-	var lanes := 8
-	var color := Color.WHITE
-	var flash := 0.0               # boost fired
-	var gain_flash := 0.0          # a charge filled up
-
-	func _process(delta: float) -> void:
-		flash = maxf(flash - delta * 2.0, 0.0)
-		gain_flash = maxf(gain_flash - delta * 1.5, 0.0)
-
-	func _draw() -> void:
-		var font := get_theme_default_font()
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.06, 0.07, 0.1, 0.72)
-		bg.set_corner_radius_all(18)
-		draw_style_box(bg, Rect2(Vector2.ZERO, size))
-		var x0 := 20.0
-		var w := size.x - 40.0
-		# stamina
-		draw_string(font, Vector2(x0, 26), "DAYANIKLILIK", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.75))
-		var bar := Rect2(x0, 32, w, 14)
-		draw_rect(bar, Color(1, 1, 1, 0.12))
-		var c := Color(0.35, 0.9, 0.45).lerp(Color(1.0, 0.75, 0.2), smoothstep(0.6, 0.25, stamina))
-		if winded:
-			c = Color(0.95, 0.25, 0.25) if fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0 else Color(0.6, 0.15, 0.15)
-		draw_rect(Rect2(bar.position, Vector2(w * stamina, bar.size.y)), c)
-		if sprinting:
-			draw_string(font, Vector2(x0 + w - 60, 26), "DEPAR", HORIZONTAL_ALIGNMENT_RIGHT, 60, 15, Color(1, 0.85, 0.3))
-		elif winded:
-			draw_string(font, Vector2(x0 + w - 80, 26), "YORGUN", HORIZONTAL_ALIGNMENT_RIGHT, 80, 15, Color(1, 0.4, 0.4))
-		# boost charges
-		var label := "HIZ PATLAMASI  [E]"
-		if draft > 0.05:
-			label += "   rüzgâr arkası"
-		draw_string(font, Vector2(x0, 70), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.75))
-		var gap := 6.0
-		var sw := (w - gap * (segments - 1)) / segments
-		for i in segments:
-			var r := Rect2(x0 + i * (sw + gap), 76, sw, 12)
-			draw_rect(r, Color(1, 1, 1, 0.12))
-			var fill := clampf(boost * segments - i, 0.0, 1.0)
-			var bc := Color(0.25, 0.8, 1.0) if fill >= 1.0 else Color(0.25, 0.6, 0.85, 0.8)
-			bc = bc.lerp(Color.WHITE, maxf(flash, gain_flash) * 0.7)
-			draw_rect(Rect2(r.position, Vector2(sw * fill, r.size.y)), bc)
-		# lanes
-		var lw := 22.0
-		var lx := size.x * 0.5 - lanes * (lw + 3.0) * 0.5
-		for i in lanes:
-			var n := i + 1
-			var r := Rect2(lx + i * (lw + 3.0), 94, lw, 12)
-			var col := Color(1, 1, 1, 0.18)
-			if n == lane:
-				col = color
-			draw_rect(r, col)
-			if n == target_lane and target_lane != lane:
-				draw_rect(r.grow(1.5), Color.WHITE, false, 2.0)
-
-
-# ------------------------------------------------------------------ mini map
-
-class MiniMap:
-	extends Control
-	var manager: RaceManager
-	var _outline := PackedVector3Array()
-
-	func _draw() -> void:
-		if manager == null or manager.course == null:
-			return
-		if _outline.is_empty():
-			_outline = manager.course.map_outline()
-			if _outline.is_empty():
-				return
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.06, 0.07, 0.1, 0.62)
-		bg.set_corner_radius_all(22)
-		draw_style_box(bg, Rect2(Vector2.ZERO, size))
-		var lo := Vector2(INF, INF)
-		var hi := Vector2(-INF, -INF)
-		for p in _outline:
-			lo = lo.min(Vector2(p.x, p.z))
-			hi = hi.max(Vector2(p.x, p.z))
-		var pad := 22.0
-		var k := minf((size.x - 2 * pad) / (hi.x - lo.x), (size.y - 2 * pad) / (hi.y - lo.y))
-		var c := (lo + hi) * 0.5
-		var to_map := func(p: Vector3) -> Vector2:
-			return size * 0.5 + (Vector2(p.x, p.z) - c) * k
-		var pts := PackedVector2Array()
-		for p in _outline:
-			pts.append(to_map.call(p))
-		pts.append(pts[0])
-		draw_polyline(pts, Color(0.75, 0.25, 0.22, 0.95), 11.0, true)
-		draw_polyline(pts, Color(1, 1, 1, 0.25), 1.5, true)
-		# finish line
-		var f: Vector2 = to_map.call(_outline[0])
-		draw_line(f + Vector2(0, -9), f + Vector2(0, 9), Color.WHITE, 3.0)
-		for r in manager.runners:
-			if r == manager.player:
-				continue
-			var q: Vector2 = to_map.call(r.global_position)
-			draw_circle(q, 6.0, Color(0.03, 0.03, 0.05))
-			draw_circle(q, 4.5, r.get_meta(&"color", Color.WHITE))
-		if manager.player:
-			var q: Vector2 = to_map.call(manager.player.global_position)
-			draw_circle(q, 8.5, Color.WHITE)
-			draw_circle(q, 6.0, manager.player.get_meta(&"color", Color.WHITE))
-
-
-# ------------------------------------------------------------------ progress track
-
-class ProgressTrack:
-	extends Control
-	var manager: RaceManager
-
-	func _draw() -> void:
-		if manager == null or manager.course == null:
-			return
-		var w := size.x
-		var y := size.y * 0.5
-		var x0 := 26.0
-		var x1 := w - 26.0
-		draw_style_box(_bg(), Rect2(Vector2.ZERO, size))
-		draw_line(Vector2(x0, y), Vector2(x1, y), Color(1, 1, 1, 0.25), 8.0, true)
-		# section ticks (checkpoints)
-		for cp in manager.course.checkpoints:
-			var p := manager.course.progress_of(cp.global_position)
-			draw_line(Vector2(lerpf(x0, x1, p), y - 9), Vector2(lerpf(x0, x1, p), y + 9), Color(1, 1, 1, 0.35), 2.0)
-		# finish flag (checker)
-		for i in 4:
-			for j in 4:
-				var c := Color.WHITE if (i + j) % 2 == 0 else Color(0.08, 0.08, 0.1)
-				draw_rect(Rect2(x1 - 2 + i * 5, y - 12 + j * 6, 5, 6), c)
-		var player := manager.player
-		var player_x := x0
-		for r in manager.runners:
-			var x := lerpf(x0, x1, manager.progress_of(r))
-			var col: Color = r.get_meta(&"color", Color.WHITE)
-			if r == player:
-				player_x = x
-				continue
-			draw_circle(Vector2(x, y), 9.0, Color(0.03, 0.03, 0.05))
-			draw_circle(Vector2(x, y), 7.0, col)
-		if player:
-			draw_line(Vector2(x0, y), Vector2(player_x, y), Color(1.0, 0.78, 0.2, 0.9), 8.0, true)
-			draw_circle(Vector2(player_x, y), 13.0, Color.WHITE)
-			draw_circle(Vector2(player_x, y), 10.0, player.get_meta(&"color", Color.WHITE))
-
-	func _bg() -> StyleBoxFlat:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.06, 0.07, 0.1, 0.72)
-		sb.set_corner_radius_all(32)
-		return sb
-
-
 ## Below the standings: the player's clean obstacle passes and personal best on this course.
 func _result_extras(results: Array) -> Control:
 	var box := VBoxContainer.new()
@@ -706,9 +482,250 @@ func _result_extras(results: Array) -> Control:
 	return box
 
 
-## Rivals you cannot see: chevrons at the screen edge for runners alongside or just behind
-## (inside = left edge, outside = right edge), with name and gap. In the chase view only the
-## ones behind are shown (alongside ones are on screen).
+
+
+func toast(text: String, seconds := 2.5) -> void:
+	_toast.text = text
+	_toast_t = seconds
+
+
+func _show_quality(name: String) -> void:
+	_quality.text = "Grafik kalitesi: %s" % name
+	_quality.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(1.5)
+	tw.tween_property(_quality, "modulate:a", 0.0, 0.6)
+
+
+static func _fmt_time(t: float) -> String:
+	if t < 0.0:
+		return "--:--.--"
+	var m := int(t / 60.0)
+	var s := fmod(t, 60.0)
+	return "%02d:%05.2f" % [m, s]
+
+
+# ------------------------------------------------------------------ standings (top-left)
+
+class Standings:
+	extends Control
+	const ROW_H := 34.0
+	const ROW_GAP := 2.0
+	const W := 312.0
+	var manager: RaceManager
+	var _order: Array = []
+	var _gap := {}                   # runner -> gap to the leader (s), smoothed
+
+	func update(order: Array, delta: float) -> void:
+		_order = order
+		var length := manager.course.length()
+		var lead := manager.progress_of(order[0])
+		for r: RunnerBody in order:
+			# broadcast "time behind": the distance gap at the runner's own pace
+			var g := (lead - manager.progress_of(r)) * length / maxf(r.planar_speed, 3.0)
+			_gap[r] = lerpf(_gap.get(r, g), g, 1.0 - exp(-4.0 * delta))
+		size = Vector2(W, order.size() * (ROW_H + ROW_GAP) - ROW_GAP)
+		queue_redraw()
+
+	func _draw() -> void:
+		if _order.is_empty():
+			return
+		var f := RaceHUD.italic()
+		var first: RunnerBody = _order[0]
+		var t_win: float = manager.finish_times.get(first, -1.0)
+		for i in _order.size():
+			var r: RunnerBody = _order[i]
+			var y := i * (ROW_H + ROW_GAP)
+			var me := r == manager.player
+			draw_rect(Rect2(0, y, W, ROW_H), Color(0.1, 0.32, 0.8, 0.9) if me else RaceHUD.NAVY)
+			draw_rect(Rect2(0, y, 40, ROW_H), RaceHUD.ACCENT if me else Color(0.07, 0.2, 0.52, 0.95))
+			draw_string(f, Vector2(0, y + 25), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 40, 22,
+				Color(0.05, 0.06, 0.1) if me else Color.WHITE)
+			Flags.draw(self, str(r.get_meta(&"flag", "")), Rect2(50, y + 8, 28, 18))
+			draw_string(f, Vector2(88, y + 25), r.display_name, HORIZONTAL_ALIGNMENT_LEFT, 150, 20, Color.WHITE)
+			var gap := ""
+			if manager.finish_times.has(r):
+				var t: float = manager.finish_times[r]
+				gap = "%.2f" % t if i == 0 or t_win < 0.0 else "+%.2f" % (t - t_win)
+			elif i == 0:
+				gap = "—"
+			else:
+				gap = "+%.2f" % _gap.get(r, 0.0)
+			draw_string(f, Vector2(W - 92, y + 25), gap, HORIZONTAL_ALIGNMENT_RIGHT, 82, 19, Color(1, 1, 1, 0.92))
+
+
+class Stopwatch:
+	extends Control
+
+	func _draw() -> void:
+		var c := Vector2(size.x * 0.5, size.y * 0.58)
+		var rad := minf(size.x, size.y) * 0.36
+		draw_arc(c, rad, 0.0, TAU, 32, Color.WHITE, 3.0, true)
+		draw_rect(Rect2(c.x - 4, c.y - rad - 7, 8, 4), Color.WHITE)
+		draw_line(c + Vector2(rad * 0.75, -rad * 0.75), c + Vector2(rad * 0.95, -rad * 0.95), Color.WHITE, 3.0)
+		draw_line(c, c + Vector2(0, -rad * 0.7), Color.WHITE, 2.5)
+		draw_line(c, c + Vector2(rad * 0.5, 0), Color.WHITE, 2.5)
+
+
+# ------------------------------------------------------------------ distance to go (bottom-right)
+
+class DistancePanel:
+	extends Control
+	var metres := 0.0
+	var finished := false
+
+	func _draw() -> void:
+		var f := RaceHUD.italic()
+		var bg := Color(0.03, 0.05, 0.12, 0.78)
+		draw_polygon(PackedVector2Array([Vector2(0, 0), size * Vector2(1, 0), size, Vector2(0, size.y)]),
+			PackedColorArray([Color(bg, 0.0), bg, bg, Color(bg, 0.0)]))
+		draw_string(f, Vector2(0, 34), "KALAN MESAFE", HORIZONTAL_ALIGNMENT_RIGHT, size.x - 26, 20, Color(1, 1, 1, 0.9))
+		var v := "FİNİŞ" if finished else "%d m" % int(ceil(maxf(metres, 0.0)))
+		draw_string(f, Vector2(0, 88), v, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 26, 54, Color.WHITE)
+
+
+# ------------------------------------------------------------------ stamina panel (bottom-left)
+
+class EnergyPanel:
+	extends Control
+	var stamina := 1.0
+	var winded := false
+	var sprinting := false
+	var boost := 0.0
+	var segments := 3
+	var draft := 0.0
+	var lane := 0
+	var target_lane := 0
+	var lanes := 8
+	var color := Color.WHITE
+	var flash := 0.0               # boost fired
+	var gain_flash := 0.0          # a charge filled up
+
+	func _process(delta: float) -> void:
+		flash = maxf(flash - delta * 2.0, 0.0)
+		gain_flash = maxf(gain_flash - delta * 1.5, 0.0)
+
+	## parallelogram leaning like the italic type
+	func _slant(r: Rect2, k := 8.0) -> PackedVector2Array:
+		return PackedVector2Array([r.position + Vector2(k, 0), Vector2(r.end.x + k, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+	func _draw() -> void:
+		var f := RaceHUD.italic()
+		var bg := Color(0.03, 0.05, 0.12, 0.78)
+		draw_polygon(PackedVector2Array([Vector2(56, 10), Vector2(size.x, 10), Vector2(size.x, size.y - 6), Vector2(56, size.y - 6)]),
+			PackedColorArray([bg, Color(bg, 0.0), Color(bg, 0.0), bg]))
+		# runner badge
+		var c := Vector2(54, size.y * 0.5)
+		draw_circle(c, 50, Color(0.04, 0.07, 0.16, 0.92))
+		draw_arc(c, 48, 0.0, TAU, 48, RaceHUD.BLUE, 4.0, true)
+		var w := Color.WHITE
+		var o := c + Vector2(-50, -50)
+		draw_circle(o + Vector2(60, 24), 7.5, w)
+		for seg in [[Vector2(56, 34), Vector2(47, 58)], [Vector2(54, 38), Vector2(66, 48)], [Vector2(66, 48), Vector2(74, 40)],
+				[Vector2(54, 38), Vector2(41, 44)], [Vector2(41, 44), Vector2(34, 55)], [Vector2(47, 58), Vector2(61, 68)],
+				[Vector2(61, 68), Vector2(57, 84)], [Vector2(47, 58), Vector2(38, 71)], [Vector2(38, 71), Vector2(24, 73)]]:
+			draw_line(o + seg[0], o + seg[1], w, 6.0, true)
+		# stamina
+		var x0 := 118.0
+		var bw := size.x - x0 - 30.0
+		draw_string(f, Vector2(x0, 38), "DAYANIKLILIK", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1, 1, 1, 0.92))
+		if sprinting:
+			draw_string(f, Vector2(x0, 38), "DEPAR", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, RaceHUD.ACCENT)
+		elif winded:
+			draw_string(f, Vector2(x0, 38), "YORGUN", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, Color(1, 0.4, 0.4))
+		var bar := Rect2(x0, 46, bw, 18)
+		draw_colored_polygon(_slant(bar), Color(1, 1, 1, 0.14))
+		var fill := Rect2(bar.position, Vector2(bw * clampf(stamina, 0.0, 1.0), bar.size.y))
+		if fill.size.x > 1.0:
+			var c0 := Color(0.08, 0.36, 0.9)
+			var c1 := Color(0.35, 0.78, 1.0)
+			if winded:
+				var blink := fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+				c0 = Color(0.75, 0.12, 0.12) if blink else Color(0.45, 0.08, 0.08)
+				c1 = c0.lightened(0.3)
+			elif stamina < 0.25:
+				c1 = Color(1.0, 0.72, 0.25)
+			draw_polygon(_slant(fill), PackedColorArray([c0, c1, c1, c0]))
+		# boost charges + lane strip
+		draw_string(f, Vector2(x0, 92), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.85))
+		var gap := 6.0
+		var sx := x0 + 20.0
+		var sw := 44.0
+		for i in segments:
+			var r := Rect2(sx + i * (sw + gap), 80, sw, 12)
+			draw_colored_polygon(_slant(r, 5.0), Color(1, 1, 1, 0.14))
+			var k := clampf(boost * segments - i, 0.0, 1.0)
+			if k > 0.0:
+				var bc := (RaceHUD.ACCENT if k >= 1.0 else Color(0.9, 0.7, 0.25, 0.7)).lerp(Color.WHITE, maxf(flash, gain_flash) * 0.7)
+				draw_colored_polygon(_slant(Rect2(r.position, Vector2(sw * k, r.size.y)), 5.0), bc)
+		if draft > 0.05:
+			draw_string(f, Vector2(sx, 112), "rüzgâr arkası", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.85, 1.0))
+		var lw := 14.0
+		var lx := size.x - 30.0 - lanes * (lw + 3.0)
+		for i in lanes:
+			var n := i + 1
+			var r := Rect2(lx + i * (lw + 3.0), 80, lw, 12)
+			draw_rect(r, color if n == lane else Color(1, 1, 1, 0.18))
+			if n == target_lane and target_lane != lane:
+				draw_rect(r.grow(1.5), Color.WHITE, false, 2.0)
+
+
+# ------------------------------------------------------------------ mini map (right edge, upright)
+
+class MiniMap:
+	extends Control
+	var manager: RaceManager
+	var _outline := PackedVector3Array()
+
+	func _draw() -> void:
+		if manager == null or manager.course == null:
+			return
+		if _outline.is_empty():
+			_outline = manager.course.map_outline()
+			if _outline.is_empty():
+				return
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for p in _outline:
+			lo = lo.min(Vector2(p.x, p.z))
+			hi = hi.max(Vector2(p.x, p.z))
+		var turn := (hi.x - lo.x) > (hi.y - lo.y)       # stand the oval upright
+		var ext := hi - lo
+		if turn:
+			ext = Vector2(ext.y, ext.x)
+		var pad := 14.0
+		var k := minf((size.x - 2 * pad) / ext.x, (size.y - 2 * pad) / ext.y)
+		var c := (lo + hi) * 0.5
+		var to_map := func(p: Vector3) -> Vector2:
+			var d := Vector2(p.x, p.z) - c
+			if turn:
+				d = Vector2(-d.y, d.x)
+			return size * 0.5 + d * k
+		var pts := PackedVector2Array()
+		for p in _outline:
+			pts.append(to_map.call(p))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0.03, 0.04, 0.08, 0.55), 16.0, true)
+		draw_polyline(pts, Color.WHITE, 11.0, true)
+		draw_polyline(pts, Color(0.82, 0.24, 0.2), 6.5, true)
+		# finish: chequered flag on a pole
+		var fp: Vector2 = to_map.call(_outline[0])
+		draw_line(fp, fp + Vector2(0, -22), Color.WHITE, 2.0)
+		for i in 4:
+			for j in 3:
+				draw_rect(Rect2(fp.x + 1 + i * 4, fp.y - 22 + j * 4, 4, 4), Color.WHITE if (i + j) % 2 == 0 else Color(0.05, 0.05, 0.07))
+		for r in manager.runners:
+			if r == manager.player:
+				continue
+			var q: Vector2 = to_map.call(r.global_position)
+			draw_circle(q, 5.5, Color(0.03, 0.03, 0.05))
+			draw_circle(q, 4.0, r.get_meta(&"color", Color.WHITE))
+		if manager.player:
+			var q: Vector2 = to_map.call(manager.player.global_position)
+			draw_circle(q, 8.5, Color.WHITE)
+			draw_circle(q, 6.0, manager.player.get_meta(&"color", Color.WHITE))
+
+
 class RivalMarkers:
 	extends Control
 	var manager: RaceManager

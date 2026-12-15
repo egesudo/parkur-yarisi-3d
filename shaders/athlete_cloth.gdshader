@@ -10,7 +10,9 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform vec3 base_color : source_color = vec3(0.14, 0.2, 0.38);
 uniform float base_roughness : hint_range(0.0, 1.0) = 0.6;
 uniform float base_metallic : hint_range(0.0, 1.0) = 0.0;
-uniform int kind = 0;            // 0 lycra singlet / tights, 1 sock, 2 trim (piping, badge), 3 shoe mesh
+uniform int kind = 0;            // 0 lycra singlet / tights, 1 sock, 2 trim (piping, badge), 3 shoe mesh,
+                                 // 4 plain; -1: merged kit (one draw call) - per vertex: COLOR.rgb colour
+                                 // (muscle cavity included), COLOR.a = (kind + roughness) / 5
 uniform float sweat : hint_range(0.0, 1.0) = 0.25;
 uniform float detail : hint_range(0.0, 1.0) = 1.0;
 
@@ -42,8 +44,8 @@ float folds(int r, float a, float t) {
 	return h * 0.0012 * (0.35 + 0.65 * ath_noise(vec2(a * 10.0 + 3.0, t * 18.0), 10.0));
 }
 
-float knit(vec2 m, float period, float fade) {
-	if (fade <= 0.0) return 0.0;
+float knit(vec2 m, float period, float fade, int kind) {
+	if (fade <= 0.0 || kind == 4) return 0.0;
 	if (kind == 1) return fade * 0.00006 * sin(m.x * 6.2832 / 0.002);                     // sock ribs
 	if (kind == 3) {                                                                       // shoe mesh
 		float n = ath_noise(m * vec2(700.0, 700.0), period * 700.0);
@@ -70,28 +72,43 @@ void fragment() {
 	float circ = ath_circ(r, t);
 	vec2 m = vec2(a * circ, t);
 	float fade = detail * ath_fade(t * 1800.0);
+	int kd = kind;
+	vec3 bc = base_color;
+	float br = base_roughness;
+	float bmet = base_metallic;
+	if (kind < 0) {
+		float c5 = COLOR.a * 5.0 + 0.001;
+		kd = int(floor(c5));
+		br = fract(c5);
+		bc = COLOR.rgb;
+		bmet = kd == 2 ? 0.25 : 0.0;
+	}
+	bool body = kd <= 1;             // folds only where the fabric wraps the body
 
 	float e = 0.0004;
 	float da = e / circ;
-	float h0 = folds(r, a, t) + knit(m, circ, fade);
-	float hx = folds(r, a + da, t) + knit(m + vec2(e, 0.0), circ, fade);
-	float hy = folds(r, a, t + e) + knit(m + vec2(0.0, e), circ, fade);
+	float fb = body ? 1.0 : 0.0;
+	float h0 = fb * folds(r, a, t) + knit(m, circ, fade, kd);
+	float hx = fb * folds(r, a + da, t) + knit(m + vec2(e, 0.0), circ, fade, kd);
+	float hy = fb * folds(r, a, t + e) + knit(m + vec2(0.0, e), circ, fade, kd);
 	vec2 slope = vec2(hx - h0, hy - h0) / e;
 
-	float valley = clamp(-folds(r, a, t) / 0.0012, 0.0, 1.0);
-	float wet = (kind == 0) ? smoothstep(0.35, 0.9, sweat) * wet_mask(r, a, t) : 0.0;
+	float valley = fb * clamp(-folds(r, a, t) / 0.0012, 0.0, 1.0);
+	float wet = (kd == 0) ? smoothstep(0.35, 0.9, sweat) * wet_mask(r, a, t) : 0.0;
 	wet *= 0.75 + 0.25 * ath_noise(m * 40.0, floor(circ * 40.0 + 0.5));
 
-	vec3 col = base_color * (1.0 - 0.12 * valley * detail);
-	col *= mix(1.0, COLOR.r, 0.75);       // the tight kit follows the muscle grooves (baked cavity)
-	AO = COLOR.r;
+	vec3 col = bc * (1.0 - 0.12 * valley * detail);
+	if (kind >= 0) {
+		col *= mix(1.0, COLOR.r, 0.75);   // the tight kit follows the muscle grooves (baked cavity)
+		AO = COLOR.r;
+	}
 	col *= 1.0 - 0.3 * wet;
 	ALBEDO = col;
-	METALLIC = base_metallic;
-	ROUGHNESS = clamp(base_roughness - 0.22 * wet + (kind == 1 ? 0.1 : 0.0), 0.05, 1.0);
+	METALLIC = bmet;
+	ROUGHNESS = clamp(br - 0.22 * wet + (kd == 1 ? 0.1 : 0.0), 0.05, 1.0);
 	NORMAL_MAP = normalize(vec3(-slope.x * ath_xsign(r, UV2), -slope.y, 1.0)) * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = 1.0;
-	if (kind == 0) {
+	if (kd == 0) {
 		RIM = 0.35;                      // lycra sheen at grazing angles
 		RIM_TINT = 0.55;
 	}

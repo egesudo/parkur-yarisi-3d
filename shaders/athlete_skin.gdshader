@@ -129,7 +129,8 @@ void fragment() {
 	col *= 1.0 - 0.06 * wet;
 	// muscle definition baked by the generator (vertex colour = cavity between the bellies):
 	// darker, warmer and more matte in the grooves, so the forms read even without SSAO
-	float cav = COLOR.r;
+	float cav = COLOR.a;                 // rgb = tint (lips), a = cavity
+	col *= COLOR.rgb;
 	col *= mix(vec3(1.0), vec3(0.82, 0.74, 0.72), (1.0 - cav) / 0.38) * mix(0.9, 1.0, cav);
 	// oilier over the forehead / nose / shoulders, drier elsewhere: breaks the plastic sheen
 	float oil = (r == 7 ? 0.08 : (r == 1 ? 0.04 * smoothstep(0.75, 0.9, t) : 0.0));

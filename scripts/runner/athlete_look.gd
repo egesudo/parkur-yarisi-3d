@@ -15,6 +15,7 @@ const HAIR := preload("res://shaders/athlete_hair.gdshader")
 const CLOTH_KIND := {
 	"Kit_": 0, "KitShort_": 0, "Panel_": 0, "Piping_": 2, "Badge_": 2,
 	"Sock_": 1, "SockBand_": 1, "Shoe_": 3, "ShoeAccent_": 3,
+	"Cloth_": -1,                     # merged kit: colour / kind / roughness per vertex
 }
 const PUSH_INTERVAL := 0.25
 
@@ -37,6 +38,11 @@ func setup(model: Node) -> void:
 		if mesh_inst.mesh == null:
 			continue
 		for i in mesh_inst.mesh.get_surface_count():
+			# the low-quality path draws the imported materials: merged kit colours live in the
+			# vertex colours (see tools/blender/models_athlete.py _merge_materials)
+			var std := mesh_inst.get_active_material(i) as BaseMaterial3D
+			if std and (std.resource_name.begins_with("Cloth_") or std.resource_name.begins_with("Skin_")):
+				std.vertex_color_use_as_albedo = true
 			var sm := _convert(mesh_inst.get_active_material(i))
 			if sm != null:
 				_slots.append([mesh_inst, i, sm])

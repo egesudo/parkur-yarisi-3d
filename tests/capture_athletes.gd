@@ -60,5 +60,9 @@ func _initialize() -> void:
 				if m.visible and d >= m.visibility_range_begin and (m.visibility_range_end == 0.0 or d < m.visibility_range_end):
 					lod[int(String(m.name).get_slice("_", 2))] += m.multimesh.visible_instance_count
 			print("   crowd drawn per LOD: ", lod)
+			print("   draw calls %d, primitives %d, objects %d" % [
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 	print("frames %d, mean %.1f ms, slower than 60 fps: %d" % [frames, 1000.0 * t_acc / maxi(frames, 1), slow])
 	quit()

@@ -182,12 +182,65 @@ def _girth(k):
 
 
 def _set_cavity(me, values=None):
-    """per-vertex colour attribute "Col" (grey = cavity), 1.0 where no values are given"""
-    attr = me.color_attributes.get("Col") or me.color_attributes.new("Col", "BYTE_COLOR", "POINT")
+    """per-vertex float attribute "Cav" (muscle cavity), 1.0 where no values are given; turned
+    into the exported corner colours by _merge_materials"""
+    attr = me.attributes.get("Cav") or me.attributes.new("Cav", "FLOAT", "POINT")
     for i, d in enumerate(attr.data):
-        c = values[i] if values is not None and i < len(values) else 1.0
-        d.color = (c, c, c, 1.0)
-    me.color_attributes.active_color = attr
+        d.value = values[i] if values is not None and i < len(values) else 1.0
+
+
+# merged kit palette: material key -> cloth kind (athlete_cloth.gdshader: 0 lycra, 1 knit,
+# 2 trim, 3 shoe mesh, 4 plain - bib, ink, sole, wristband, eyes)
+CLOTH_KINDS = {"kit": 0, "kit_short": 0, "panel": 0, "piping": 2, "badge": 2, "sock": 1, "sock_band": 1,
+               "band": 4, "shoe": 3, "shoe_accent": 3, "sole": 4, "bib": 4, "ink": 4,
+               "eye": 4, "sclera": 4, "iris": 4}
+
+
+def _mat_rough(m):
+    bsdf = m.node_tree.nodes.get("Principled BSDF") if m.node_tree else None
+    return bsdf.inputs["Roughness"].default_value if bsdf else 0.6
+
+
+def _merge_materials(obj, mats, name):
+    """20 material slots -> 4 (Skin, Cloth, Hair, Brow): one draw call each per athlete.
+    Corner colour "Col":
+      skin faces   rgb = tint (1, lips: lip / skin colour), a = muscle cavity
+      cloth faces  rgb = colour x cavity, a = (kind + roughness) / 5
+      hair / brow  white"""
+    me = obj.data
+    key_of = {m.name: k for k, m in mats.items()}
+    slots = [key_of.get(m.name, "skin") if m else "skin" for m in me.materials]
+    cav_attr = me.attributes.get("Cav")
+    cav = [d.value for d in cav_attr.data] if cav_attr else [1.0] * len(me.vertices)
+    skin_lin = mats["skin"].diffuse_color[:3]
+    lip_tint = tuple(min(1.0, l / max(sk, 1e-4)) for l, sk in zip(mats["lip"].diffuse_color[:3], skin_lin))
+    cloth = mat("Cloth_" + name, (1.0, 1.0, 1.0), 0.6)
+    order = {"skin": 0, "cloth": 1, "hair": 2, "brow": 3}
+    col = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+    new_idx = []
+    for poly in me.polygons:
+        k = slots[poly.material_index]
+        for li in poly.loop_indices:
+            c = cav[me.loops[li].vertex_index]
+            if k in ("skin", "lip"):
+                rgb, a = (lip_tint if k == "lip" else (1.0, 1.0, 1.0)), c
+            elif k in CLOTH_KINDS:
+                base = mats[k].diffuse_color[:3]
+                kc = 1.0 - 0.75 * (1.0 - c)
+                rgb = tuple(x * kc for x in base)
+                a = (CLOTH_KINDS[k] + min(max(_mat_rough(mats[k]), 0.05), 0.9)) / 5.0
+            else:
+                rgb, a = (1.0, 1.0, 1.0), 1.0
+            col.data[li].color = (*rgb, a)
+        new_idx.append(order["cloth" if k in CLOTH_KINDS else ("skin" if k == "lip" else k)])
+    me.materials.clear()
+    for m in (mats["skin"], cloth, mats["hair"], mats["brow"]):
+        me.materials.append(m)
+    for poly, i in zip(me.polygons, new_idx):
+        poly.material_index = i
+    if cav_attr:
+        me.attributes.remove(me.attributes["Cav"])
+    me.color_attributes.active_color = col
     me.color_attributes.render_color_index = me.color_attributes.active_color_index
 
 
@@ -345,6 +398,9 @@ TORSO = [  # z, half-width, front, back  (athletic V shape) ... then the neck
 ]
 
 
+KIT_STYLE = ["side"]     # side panels only / band / split / stripe (set per athlete)
+
+
 def _torso_rule(z, ang):
     rad = math.radians(ang)
     side = abs(math.cos(rad))            # 1 at the flanks
@@ -358,6 +414,13 @@ def _torso_rule(z, ang):
         return "skin"                    # open shoulders (racerback)
     if z > Z_NECK and ((front and from_side > 70) or (not front and from_side < 74)):
         return "skin"                    # scoop neck at the front, racer cut at the back
+    style = KIT_STYLE[0]
+    if style == "band" and 1.225 < z < 1.305:
+        return "panel"                   # chest band, all round
+    if style == "split" and z > 1.27:
+        return "panel"                   # two-tone: shoulders and upper chest
+    if style == "stripe" and from_side > 76 and z < Z_ARMHOLE:
+        return "panel"                   # broad centre stripe, front and back (follows the grid: crisp)
     if from_side < 36:
         return "panel"
     if from_side < 45:
@@ -601,15 +664,20 @@ def _warp(u, a, u0):
     return g(u) - g(0.0)
 
 
+# per-athlete face (set by gen_athlete from the variant's "face"): 1.0 = the reference face
+FACE = dict(jaw=1.0, chin=1.0, brow=1.0, cheek=1.0, nose_w=1.0, nose_p=1.0, lips=1.0)
+
+
 def _sculpt(p):
     """face and skull shaping in head-local metres (front = -y, up = +z)."""
+    F = FACE
     x, y, z = p.x, p.y, p.z
     t = _sm(-0.015, -0.10, z)                       # lower head: jaw and chin
-    x *= 1.0 - 0.13 * t + 0.07 * _g(z, -0.062, 0.022) * _sm(-0.06, -0.02, y)   # jaw angle
+    x *= 1.0 - 0.13 * t * (2.0 - F["jaw"]) + 0.07 * F["jaw"] * _g(z, -0.062, 0.022) * _sm(-0.06, -0.02, y)   # jaw angle
     if y > 0:
         y *= 1.0 - 0.30 * t
     else:
-        y *= 1.0 + 0.36 * _sm(-0.03, -0.10, z) * _g(x, 0.0, 0.05)   # chin comes forward
+        y *= 1.0 + 0.36 * F["chin"] * _sm(-0.03, -0.10, z) * _g(x, 0.0, 0.05)   # chin comes forward
     zj = -0.100 + 0.034 * _sm(-0.045, 0.035, y)     # underside of the jaw: chin -> jaw angle
     if z < zj:
         z = zj + (z - zj) * 0.3
@@ -619,7 +687,7 @@ def _sculpt(p):
             y = lim + (y - lim) * 0.35
     f = _sm(-0.05, -0.08, y)                        # 1 on the face
     ax = abs(x)
-    y -= f * 0.006 * _g(z, 0.027, 0.010) * _g(ax, 0.03, 0.03)                 # brow ridge
+    y -= f * 0.006 * F["brow"] * _g(z, 0.027, 0.010) * _g(ax, 0.03, 0.03)     # brow ridge
     y -= f * 0.003 * _g(z, 0.050, 0.025) * _g(ax, 0.0, 0.05)                  # forehead
     for sx in (-1, 1):
         dx = (x - sx * EYE_C[0]) / 0.0165
@@ -627,21 +695,21 @@ def _sculpt(p):
         y += f * 0.0135 * e                                                    # almond eye socket
         y += f * 0.0016 * _g(x, sx * 0.031, 0.02) * _g(z, 0.0215, 0.0035)      # lid crease
         y -= f * 0.0012 * _g(x, sx * 0.030, 0.012) * _g(z, -0.0075, 0.0025)    # lower lid
-        y -= f * 0.0045 * _g(x, sx * 0.050, 0.014) * _g(z, -0.016, 0.016)      # cheekbone
-        x += sx * f * 0.003 * _g(x, sx * 0.052, 0.014) * _g(z, -0.016, 0.016)
+        y -= f * 0.0045 * F["cheek"] * _g(x, sx * 0.050, 0.014) * _g(z, -0.016, 0.016)      # cheekbone
+        x += sx * f * 0.003 * F["cheek"] * _g(x, sx * 0.052, 0.014) * _g(z, -0.016, 0.016)
         y += f * 0.002 * _g(x, sx * 0.040, 0.012) * _g(z, -0.045, 0.02)        # cheek hollow
-        y -= f * 0.0055 * _g(x, sx * 0.0115, 0.0055) * _g(z, -0.035, 0.006)   # nostril wing
+        y -= f * 0.0055 * _g(x, sx * 0.0115 * F["nose_w"], 0.0055 * F["nose_w"]) * _g(z, -0.035, 0.006)   # nostril wing
         y += f * 0.0025 * _g(x, sx * 0.019, 0.004) * _g(z, -0.036, 0.008)     # alar crease
         y += f * 0.0012 * _g(x, sx * 0.026, 0.004) * _g(z, -0.059, 0.004)     # mouth corner
-    nose_w = 0.0050 + 0.0080 * _sm(0.02, -0.03, z)
-    prot = (0.0025 + 0.0175 * _sm(0.020, -0.030, z)) * (1.0 - _sm(-0.029, -0.040, z)) * _sm(0.038, 0.022, z)
+    nose_w = (0.0050 + 0.0080 * _sm(0.02, -0.03, z)) * F["nose_w"]
+    prot = (0.0025 + 0.0175 * F["nose_p"] * _sm(0.020, -0.030, z)) * (1.0 - _sm(-0.029, -0.040, z)) * _sm(0.038, 0.022, z)
     y -= f * prot * _g(x, 0.0, nose_w)                                         # nose bridge -> tip
-    y -= f * 0.0050 * _g(x, 0.0, 0.019) * _g(z, -0.0525, 0.0050)              # upper lip
-    y -= f * 0.0060 * _g(x, 0.0, 0.017) * _g(z, -0.0655, 0.0050)              # lower lip
+    y -= f * 0.0050 * F["lips"] * _g(x, 0.0, 0.019) * _g(z, -0.0525, 0.0050)   # upper lip
+    y -= f * 0.0060 * F["lips"] * _g(x, 0.0, 0.017) * _g(z, -0.0655, 0.0050)   # lower lip
     y += f * 0.0028 * _g(x, 0.0, 0.021) * _g(z, -0.0590, 0.0020)              # mouth line
     y += f * 0.0016 * _g(x, 0.0, 0.0035) * _g(z, -0.046, 0.004)               # philtrum
     y += f * 0.0025 * _g(x, 0.0, 0.016) * _g(z, -0.076, 0.005)                # labiomental fold
-    y -= f * 0.0050 * _g(x, 0.0, 0.016) * _g(z, -0.090, 0.011)                # chin
+    y -= f * 0.0050 * F["chin"] * _g(x, 0.0, 0.016) * _g(z, -0.090, 0.011)    # chin
     return Vector((x, y, z))
 
 
@@ -836,8 +904,9 @@ def build_head(hair_style, mats):
         parts.append(_ear(sx, mats, w))
     # ---- hair: a shell over the scalp whose edge follows the hairline exactly and thins
     # to nothing there, so it grows out of the skin instead of sitting on it like a cap
-    vol_k = 0.4 if hair_style == "short" else 1.0
-    thick = 0.0045 if hair_style == "short" else 0.0060
+    # styles: bun / ponytail (long hair tied back), short, buzz (clipped), curly (short afro)
+    vol_k = {"short": 0.4, "buzz": 0.08, "curly": 1.7}.get(hair_style, 1.0)
+    thick = {"short": 0.0045, "buzz": 0.0022, "curly": 0.0095}.get(hair_style, 0.0060)
     hna, hnr = 96, 30
     cols = []
     for j in range(hna):
@@ -861,12 +930,24 @@ def build_head(hair_style, mats):
         for phi, th_h in cols:
             p = _head_pt(_dir(th_h * f, phi))
             off = thick + 0.008 * _sm(0.0, 0.1, p.z) * vol_k
+            if hair_style == "curly":                  # tight curls: a lumpy surface
+                off *= 1.0 + 0.22 * math.sin(phi * 37.0) * math.sin(th_h * f * 41.0)
             off = 0.0006 + (off - 0.0006) * _sm(1.0, 0.72, f)
             row.append(HEAD_C + p + p.normalized() * off)
         hrows.append(row)
     hb = _grid_bm(hrows, True, False)
     _orient_out(hb, HEAD_C)
     parts.append(_to_obj(hb, "Hair", [mats["hair"]], w, 6))
+    if hair_style == "ponytail":
+        # tied at the crown-back, hanging down to the shoulder blades (follows the head)
+        tie = ellipsoid("HairTie", (0, 0.084, 1.745), (0.022, 0.014, 0.02), w, seg=14, rings=8)
+        tie.data.materials.append(mats["band"])
+        parts.append(tie)
+        # one tapered tube along a gentle S-curve (no beads): thick under the tie, thin tip
+        path = [(0.090, 1.748, 0.016), (0.104, 1.722, 0.024), (0.114, 1.684, 0.026), (0.119, 1.640, 0.022),
+                (0.119, 1.598, 0.016), (0.114, 1.562, 0.010), (0.108, 1.540, 0.004)]
+        rings = [dict(c=(0.0, y, z), rx=r, rf=r * 0.85, rb=r * 0.85, w=w, x=i) for i, (y, z, r) in enumerate(path)]
+        parts.append(loft("Ponytail", rings, {"hair": mats["hair"]}, lambda x, a: "hair", segs=12, region=6))
     if hair_style == "bun":
         bun = ellipsoid("Bun", (0, 0.078, 1.768), (0.044, 0.04, 0.038), w, seg=20, rings=14)
         bun.data.materials.append(mats["hair"])
@@ -1380,6 +1461,9 @@ def gen_athlete(outdir, name, variant):
     reset_scene()
     bpy.context.scene.render.fps = FPS
     BUILD.update(variant.get("build", {}))
+    FACE.update(dict(jaw=1.0, chin=1.0, brow=1.0, cheek=1.0, nose_w=1.0, nose_p=1.0, lips=1.0))
+    FACE.update(variant.get("face", {}))
+    KIT_STYLE[0] = variant.get("kit_style", "side")
     rig = _build_rig()
     mats = make_mats(name, variant)
     torso = build_torso(mats)
@@ -1391,9 +1475,10 @@ def gen_athlete(outdir, name, variant):
     for p in parts:
         for poly in p.data.polygons:
             poly.use_smooth = True
-        if p.data.color_attributes.get("Col") is None:
+        if p.data.attributes.get("Cav") is None:
             _set_cavity(p.data)          # head, hands, bib...: no cavity
     body = join(parts, "Athlete_" + name)
+    _merge_materials(body, mats, name)
     body.parent = rig
     mod = body.modifiers.new("Armature", "ARMATURE")
     mod.object = rig
@@ -1409,37 +1494,37 @@ def gen_athlete(outdir, name, variant):
 
 VARIANTS = {
     # reference look: navy kit, red side panels, gold piping
-    "player": dict(build=dict(mass=0.95, relief=0.9), number="084", kit=(0.14, 0.20, 0.38), kit_short=(0.12, 0.17, 0.32), panel=(0.80, 0.16, 0.20),
+    "player": dict(face=dict(jaw=0.95, chin=0.95, brow=0.9, cheek=1.1, nose_w=0.95, nose_p=0.95, lips=1.05), kit_style="side", build=dict(mass=0.95, relief=0.9), number="084", kit=(0.14, 0.20, 0.38), kit_short=(0.12, 0.17, 0.32), panel=(0.80, 0.16, 0.20),
                    piping=(0.93, 0.72, 0.30), badge=(0.95, 0.95, 0.95), sock=(0.13, 0.18, 0.34), skin=(0.86, 0.66, 0.52),
                    hair=(0.24, 0.15, 0.10), lip=(0.70, 0.42, 0.38), hair_style="bun", iris=(0.33, 0.36, 0.22),
                    shoe=(0.32, 0.36, 0.44), shoe_accent=(0.92, 0.92, 0.94)),
-    "ai1": dict(build=dict(mass=1.14, relief=1.2), number="112", kit=(0.88, 0.36, 0.12), kit_short=(0.18, 0.18, 0.22), panel=(0.97, 0.95, 0.92),
+    "ai1": dict(face=dict(jaw=1.15, chin=1.1, brow=1.15, cheek=1.0, nose_w=1.1, nose_p=1.0, lips=1.1), kit_style="band", build=dict(mass=1.14, relief=1.2), number="112", kit=(0.88, 0.36, 0.12), kit_short=(0.18, 0.18, 0.22), panel=(0.97, 0.95, 0.92),
                 piping=(0.12, 0.12, 0.14), badge=(0.97, 0.95, 0.92), sock=(0.18, 0.18, 0.22), skin=(0.55, 0.36, 0.25),
                 hair=(0.06, 0.05, 0.05), lip=(0.42, 0.24, 0.20), hair_style="short",
                 shoe=(0.95, 0.52, 0.14), shoe_accent=(0.12, 0.12, 0.14)),
-    "ai2": dict(build=dict(mass=0.94, relief=0.95), number="207", kit=(0.06, 0.52, 0.50), kit_short=(0.05, 0.30, 0.32), panel=(0.98, 0.82, 0.20),
+    "ai2": dict(face=dict(jaw=0.9, chin=1.05, brow=0.85, cheek=1.2, nose_w=0.88, nose_p=1.1, lips=0.9), kit_style="split", build=dict(mass=0.94, relief=0.95), number="207", kit=(0.06, 0.52, 0.50), kit_short=(0.05, 0.30, 0.32), panel=(0.98, 0.82, 0.20),
                 piping=(0.97, 0.97, 0.97), badge=(0.98, 0.82, 0.20), sock=(0.05, 0.30, 0.32), skin=(0.95, 0.78, 0.66),
-                hair=(0.82, 0.64, 0.34), lip=(0.80, 0.50, 0.46), hair_style="bun", iris=(0.28, 0.44, 0.62),
+                hair=(0.82, 0.64, 0.34), lip=(0.80, 0.50, 0.46), hair_style="ponytail", iris=(0.28, 0.44, 0.62),
                 shoe=(0.20, 0.55, 0.52), shoe_accent=(0.98, 0.82, 0.20)),
-    "ai3": dict(build=dict(mass=1.2, relief=1.25), number="365", kit=(0.44, 0.22, 0.66), kit_short=(0.20, 0.12, 0.32), panel=(0.62, 0.86, 0.22),
+    "ai3": dict(face=dict(jaw=1.25, chin=1.15, brow=1.25, cheek=1.15, nose_w=1.3, nose_p=0.85, lips=1.35), kit_style="stripe", build=dict(mass=1.2, relief=1.25), number="365", kit=(0.44, 0.22, 0.66), kit_short=(0.20, 0.12, 0.32), panel=(0.62, 0.86, 0.22),
                 piping=(0.97, 0.97, 0.97), badge=(0.62, 0.86, 0.22), sock=(0.20, 0.12, 0.32), skin=(0.36, 0.22, 0.15),
-                hair=(0.05, 0.04, 0.04), lip=(0.30, 0.16, 0.13), hair_style="short",
+                hair=(0.05, 0.04, 0.04), lip=(0.30, 0.16, 0.13), hair_style="buzz",
                 shoe=(0.22, 0.20, 0.26), shoe_accent=(0.62, 0.86, 0.22)),
     # 8-lane field: four more kits, skin tones and hair
-    "ai4": dict(build=dict(mass=1.06, relief=1.1), number="148", kit=(0.08, 0.42, 0.20), kit_short=(0.06, 0.24, 0.12), panel=(0.96, 0.80, 0.18),
+    "ai4": dict(face=dict(jaw=1.1, chin=0.9, brow=1.1, cheek=0.95, nose_w=1.05, nose_p=1.2, lips=0.95), kit_style="side", build=dict(mass=1.06, relief=1.1), number="148", kit=(0.08, 0.42, 0.20), kit_short=(0.06, 0.24, 0.12), panel=(0.96, 0.80, 0.18),
                 piping=(0.96, 0.80, 0.18), badge=(0.97, 0.97, 0.97), sock=(0.06, 0.24, 0.12), skin=(0.62, 0.43, 0.30),
                 hair=(0.07, 0.05, 0.04), lip=(0.48, 0.28, 0.23), hair_style="short",
                 shoe=(0.96, 0.80, 0.18), shoe_accent=(0.06, 0.24, 0.12)),
-    "ai5": dict(build=dict(mass=0.9, relief=0.9), number="251", kit=(0.92, 0.92, 0.94), kit_short=(0.16, 0.26, 0.62), panel=(0.20, 0.38, 0.85),
+    "ai5": dict(face=dict(jaw=0.88, chin=0.9, brow=0.8, cheek=1.05, nose_w=0.9, nose_p=0.9, lips=1.0), kit_style="band", build=dict(mass=0.9, relief=0.9), number="251", kit=(0.92, 0.92, 0.94), kit_short=(0.16, 0.26, 0.62), panel=(0.20, 0.38, 0.85),
                 piping=(0.16, 0.26, 0.62), badge=(0.20, 0.38, 0.85), sock=(0.92, 0.92, 0.94), skin=(0.92, 0.74, 0.62),
                 hair=(0.45, 0.20, 0.10), lip=(0.78, 0.46, 0.42), hair_style="bun", iris=(0.30, 0.48, 0.30),
                 shoe=(0.20, 0.38, 0.85), shoe_accent=(0.97, 0.97, 0.97)),
-    "ai6": dict(build=dict(mass=1.12, relief=1.15), number="319", kit=(0.10, 0.10, 0.12), kit_short=(0.10, 0.10, 0.12), panel=(0.86, 0.20, 0.55),
+    "ai6": dict(face=dict(jaw=1.2, chin=1.2, brow=1.2, cheek=1.2, nose_w=1.35, nose_p=0.9, lips=1.3), kit_style="stripe", build=dict(mass=1.12, relief=1.15), number="319", kit=(0.10, 0.10, 0.12), kit_short=(0.10, 0.10, 0.12), panel=(0.86, 0.20, 0.55),
                 piping=(0.97, 0.97, 0.97), badge=(0.86, 0.20, 0.55), sock=(0.10, 0.10, 0.12), skin=(0.30, 0.19, 0.13),
-                hair=(0.04, 0.03, 0.03), lip=(0.27, 0.14, 0.11), hair_style="short",
+                hair=(0.04, 0.03, 0.03), lip=(0.27, 0.14, 0.11), hair_style="curly",
                 shoe=(0.86, 0.20, 0.55), shoe_accent=(0.97, 0.97, 0.97)),
-    "ai7": dict(build=dict(mass=0.96, relief=0.92), number="476", kit=(0.95, 0.78, 0.14), kit_short=(0.10, 0.16, 0.36), panel=(0.10, 0.16, 0.36),
+    "ai7": dict(face=dict(jaw=0.92, chin=1.0, brow=0.9, cheek=1.1, nose_w=1.0, nose_p=1.05, lips=1.15), kit_style="split", build=dict(mass=0.96, relief=0.92), number="476", kit=(0.95, 0.78, 0.14), kit_short=(0.10, 0.16, 0.36), panel=(0.10, 0.16, 0.36),
                 piping=(0.97, 0.97, 0.97), badge=(0.10, 0.16, 0.36), sock=(0.10, 0.16, 0.36), skin=(0.78, 0.58, 0.42),
-                hair=(0.20, 0.12, 0.07), lip=(0.62, 0.36, 0.30), hair_style="bun", iris=(0.25, 0.17, 0.10),
+                hair=(0.20, 0.12, 0.07), lip=(0.62, 0.36, 0.30), hair_style="ponytail", iris=(0.25, 0.17, 0.10),
                 shoe=(0.10, 0.16, 0.36), shoe_accent=(0.95, 0.78, 0.14)),
 }
