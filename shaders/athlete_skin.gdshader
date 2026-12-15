@@ -127,9 +127,18 @@ void fragment() {
 	col *= mix(vec3(1.0), flush, fl);
 	col = mix(col, col * vec3(0.80, 0.88, 0.98), clamp(vh * vis, 0.0, 1.0) * 0.35); // veins
 	col *= 1.0 - 0.06 * wet;
+	// muscle definition baked by the generator (vertex colour = cavity between the bellies):
+	// darker, warmer and more matte in the grooves, so the forms read even without SSAO
+	float cav = COLOR.r;
+	col *= mix(vec3(1.0), vec3(0.82, 0.74, 0.72), (1.0 - cav) / 0.38) * mix(0.9, 1.0, cav);
+	// oilier over the forehead / nose / shoulders, drier elsewhere: breaks the plastic sheen
+	float oil = (r == 7 ? 0.08 : (r == 1 ? 0.04 * smoothstep(0.75, 0.9, t) : 0.0));
+	float rough_var = 0.07 * (ath_noise(m * 9.0, floor(circ * 9.0 + 0.5)) - 0.5);
 
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(base_roughness, 0.24, wet * 0.85), 0.05, drop.x);
+	AO = cav;
+	AO_LIGHT_AFFECT = 0.2;
+	ROUGHNESS = mix(mix(clamp(base_roughness + rough_var - oil + 0.12 * (1.0 - cav), 0.25, 0.8), 0.24, wet * 0.85), 0.05, drop.x);
 	SPECULAR = mix(0.42, 0.6, max(wet, drop.x));
 	NORMAL_MAP = normalize(vec3(-slope.x * xs, -slope.y, 1.0)) * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = 1.0;

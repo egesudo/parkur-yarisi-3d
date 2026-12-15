@@ -116,6 +116,8 @@ var leg_tuck := 0.0
 const TUCK_MAX := 0.6               ## at the top of the flight (hip ~0.4 m up, lowest foot ~1 m)
 const TUCK_RATE := 1.6              ## tuck per metre risen: unfolds as the body comes down
 var _takeoff_y := 0.0
+## after the finish line an athlete coasts down (~2.5 m/s^2, ~20 m) instead of stopping dead
+const FINISH_BRAKE := 2.5
 ## height of the next barrier in the runner's path (set with hurdle_eta): the athletics jump
 ## rises just enough for the folded legs to clear it with ~14 cm to spare
 var next_barrier_height := 0.84
@@ -503,7 +505,7 @@ func _integrate_forces(s: PhysicsDirectBodyState3D) -> void:
 		a = _ground_accel(v, gravity_vec, dt)
 	else:
 		a = _air_accel(v)
-		if _jumping and not input_jump_held and v.y > 0.0:
+		if _jumping and not input_jump_held and v.y > 0.0 and not athletics:   # a hurdle stride is a fixed technique
 			a.y -= short_hop_gravity * _g    # variable jump height
 
 	# quadratic air drag (always)
@@ -561,6 +563,8 @@ func _ground_accel(v: Vector3, gravity_vec: Vector3, _dt: float) -> Vector3:
 		_:
 			desired = _project_on_plane(input_move, n) * target_speed()
 			cap = minf(grip, leg_strength)
+			if athletics and not controls_enabled and not on_marks:
+				cap = minf(cap, FINISH_BRAKE)
 			if water_level > 0.0:
 				cap *= 1.0 - water_grip_loss * clampf(wet_depth() / 0.7, 0.0, 1.0)
 

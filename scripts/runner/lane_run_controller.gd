@@ -10,6 +10,11 @@ extends Node
 ##   W / S       normal pace / ease off (recovers stamina faster)
 ##   Shift       sprint (drains stamina)      Space  jump      Ctrl  slide
 ##   E           fire one boost charge         R      respawn at the last checkpoint
+##
+## Hurdle assist (setting "hurdle_assist", on by default): a faint line on the track marks the
+## ideal take-off before the next barrier in the runner's path, and a jump pressed up to
+## ASSIST_EARLY s too early is held until that point. A late jump is never helped: the feet
+## are then lower over the bar, exactly as for a real hurdler who takes off too close.
 
 signal lane_changed(target_lane: int)
 
@@ -21,6 +26,12 @@ var body: RunnerBody
 var course: RaceCourse
 var camera: Node3D                        ## unused here, kept for the PlayerController API
 var target_lane := 0
+
+const ASSIST_EARLY := 0.15                ## s: an earlier press than this jumps at once
+const MARK_SHOW := 1.6                    ## s before the take-off the mark fades in
+var _armed_jump := false
+var _mark: MeshInstance3D
+var _mark_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -56,14 +67,64 @@ func _physics_process(_delta: float) -> void:
 	if course is StadiumTrack:
 		body.hurdle_eta = hurdle_eta(body, course as StadiumTrack)
 	body.input_jump_held = Input.is_action_pressed("jump")
+	var assist := _assist_on() and course is StadiumTrack
+	var eta := body.hurdle_eta
 	if Input.is_action_just_pressed("jump"):
-		body.request_jump()
+		if assist and body.controls_enabled and eta > 0.02 and eta <= ASSIST_EARLY:
+			_armed_jump = true                # a touch early: take off at the ideal point
+		else:
+			body.request_jump()
+	if _armed_jump and (eta <= 0.02 or eta > ASSIST_EARLY + 0.1 or not body.controls_enabled):
+		_armed_jump = false
+		if body.controls_enabled:
+			body.request_jump()
+	_update_mark(assist)
 	if Input.is_action_just_pressed("slide"):
 		body.request_slide()
 	if Input.is_action_just_pressed("boost"):
 		body.use_boost()
 	if Input.is_action_just_pressed("respawn"):
 		body.respawn()
+
+
+func _assist_on() -> bool:
+	var st := get_node_or_null(^"/root/Settings")
+	return st == null or st.get_value("hurdle_assist") > 0.5
+
+
+## the take-off line: across the runner's lane at the ideal take-off point, fading in over the
+## last MARK_SHOW s, green once a press would be taken
+func _update_mark(assist: bool) -> void:
+	var eta := body.hurdle_eta
+	var show := assist and body.controls_enabled and body.is_grounded and eta > -0.05 and eta < MARK_SHOW
+	if not show:
+		if _mark:
+			_mark.visible = false
+		return
+	var track := course as StadiumTrack
+	if _mark == null:
+		_mark = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(track.lane_width * 0.78, 0.004, 0.07)
+		_mark.mesh = bm
+		_mark_mat = StandardMaterial3D.new()
+		_mark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mark_mat.no_depth_test = false
+		_mark.material_override = _mark_mat
+		_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mark.top_level = true
+		add_child(_mark)
+	var sd := track.project(body.global_position)
+	var s := sd.x + maxf(eta, 0.0) * maxf(body.planar_speed, 1.0)
+	var xf := track.frame(s, track.lane_centre(target_lane))
+	xf.origin.y += 0.008
+	_mark.global_transform = xf
+	var ready := eta <= ASSIST_EARLY
+	var c := Color(0.55, 1.0, 0.6) if ready else Color(1.0, 1.0, 1.0)
+	c.a = (0.75 if ready else 0.45) * smoothstep(MARK_SHOW, MARK_SHOW - 0.5, eta)
+	_mark_mat.albedo_color = c
+	_mark.visible = true
 
 
 ## Seconds until `r`'s ideal take-off (top of the flight over the bar) for the next hurdle or

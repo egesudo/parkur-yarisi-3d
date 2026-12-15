@@ -181,18 +181,31 @@ def _girth(k):
     return 1.0 + k * (BUILD["mass"] - 1.0)
 
 
+def _set_cavity(me, values=None):
+    """per-vertex colour attribute "Col" (grey = cavity), 1.0 where no values are given"""
+    attr = me.color_attributes.get("Col") or me.color_attributes.new("Col", "BYTE_COLOR", "POINT")
+    for i, d in enumerate(attr.data):
+        c = values[i] if values is not None and i < len(values) else 1.0
+        d.color = (c, c, c, 1.0)
+    me.color_attributes.active_color = attr
+    me.color_attributes.render_color_index = me.color_attributes.active_color_index
+
+
 def loft(name, rings, mats, rule, segs=16, bump=None, region=0):
     """rings: list of dict(c, rx, rf, rb, w={bone: w}, x=<coordinate for rule>[, rxi, side]).
     Faces are coloured per (ring band, column) by rule(x_mid, angle_deg) -> material key, so colour
     borders follow the grid lines exactly. Ends are capped.
     bump(x, angle_deg) -> metres pushed out along the ring's radial direction (muscle bellies,
     bony landmarks, tendons). UVs: UVMap = (around 0..1, metres along the part);
-    Region = (part id, 0..1 along the part) for the skin / cloth shaders."""
+    Region = (part id, 0..1 along the part) for the skin / cloth shaders.
+    Colour attribute "Col" (rgb = cavity 1..~0.6): the grooves between muscle bellies, from the
+    curvature of the bump field, so the definition reads under flat light and without SSAO."""
     keys = list(mats.keys())
     bm = bmesh.new()
     deform = bm.verts.layers.deform.verify()
     groups = {}
     loops = []
+    bvals = []                           # bump per (ring, column) for the cavity term
     n = len(rings)
 
     def put_w(vert, w):
@@ -205,18 +218,23 @@ def loft(name, rings, mats, rule, segs=16, bump=None, region=0):
         b = Vector(rings[min(i + 1, n - 1)]["c"])
         u, v = _frame((b - a).normalized())
         ring = []
+        brow = []
         for k in range(segs):
             ang = 2 * math.pi * k / segs
             ca, sa = math.cos(ang), math.sin(ang)
             rx = r["rxi"] if ("rxi" in r and ca * r.get("side", 1) < 0) else r["rx"]
             ry = r["rf"] if sa > 0 else r["rb"]
             off = u * (rx * ca) + v * (ry * sa)
+            bv = 0.0
             if bump is not None:
-                off += off.normalized() * (bump(r["x"], math.degrees(ang)) * RELIEF_BASE * BUILD["relief"])
+                bv = bump(r["x"], math.degrees(ang)) * RELIEF_BASE * BUILD["relief"]
+                off += off.normalized() * bv
+            brow.append(bv)
             vert = bm.verts.new(c + off)
             put_w(vert, r["w"])
             ring.append(vert)
         loops.append(ring)
+        bvals.append(brow)
     arc = [0.0]
     for i in range(1, n):
         arc.append(arc[-1] + (Vector(rings[i]["c"]) - Vector(rings[i - 1]["c"])).length)
@@ -244,9 +262,20 @@ def loft(name, rings, mats, rule, segs=16, bump=None, region=0):
                 lp[uv].uv = (0.5, arc[idx])
                 lp[reg].uv = (region, arc[idx] / total)
     bm.normal_update()
+    # cavity: a vertex below the mean of its neighbours lies in a groove (positive Laplacian)
+    cav = []
+    for i in range(n):
+        for k in range(segs):
+            b0 = bvals[i][k]
+            nb = (bvals[max(i - 1, 0)][k] + bvals[min(i + 1, n - 1)][k] +
+                  bvals[i][(k - 1) % segs] + bvals[i][(k + 1) % segs]) * 0.25
+            lap = nb - b0
+            cav.append(max(0.62, 1.0 - min(max(lap, 0.0) * 120.0, 0.32) - min(max(-b0, 0.0) * 6.0, 0.08)))
+    cav += [1.0, 1.0]                    # the two cap centres
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
+    _set_cavity(me, cav)
     for k in keys:
         me.materials.append(mats[k])
     obj = bpy.data.objects.new(name, me)
@@ -1362,6 +1391,8 @@ def gen_athlete(outdir, name, variant):
     for p in parts:
         for poly in p.data.polygons:
             poly.use_smooth = True
+        if p.data.color_attributes.get("Col") is None:
+            _set_cavity(p.data)          # head, hands, bib...: no cavity
     body = join(parts, "Athlete_" + name)
     body.parent = rig
     mod = body.modifiers.new("Armature", "ARMATURE")
@@ -1372,7 +1403,8 @@ def gen_athlete(outdir, name, variant):
            export_skins=True,
            export_def_bones=False,
            export_force_sampling=True,
-           export_frame_step=1)
+           export_frame_step=1,
+           export_vertex_color="ACTIVE")
 
 
 VARIANTS = {

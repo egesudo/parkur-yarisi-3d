@@ -17,6 +17,7 @@ const RANGES := {
 	"shake": ["controls", 1.0, 0.0, 1.0],      ## camera shake amount (0 = off)
 	"fov": ["controls", 70.0, 60.0, 90.0],
 	"first_person": ["controls", 1.0, 0.0, 1.0],   ## 1 = head-cam (default in lane races)
+	"hurdle_assist": ["controls", 1.0, 0.0, 1.0],  ## 1 = take-off mark + early jump held to the ideal point
 }
 
 var values := {}

@@ -83,6 +83,8 @@ void fragment() {
 	wet *= 0.75 + 0.25 * ath_noise(m * 40.0, floor(circ * 40.0 + 0.5));
 
 	vec3 col = base_color * (1.0 - 0.12 * valley * detail);
+	col *= mix(1.0, COLOR.r, 0.75);       // the tight kit follows the muscle grooves (baked cavity)
+	AO = COLOR.r;
 	col *= 1.0 - 0.3 * wet;
 	ALBEDO = col;
 	METALLIC = base_metallic;

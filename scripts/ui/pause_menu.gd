@@ -125,6 +125,14 @@ func _build() -> void:
 		if cam:
 			cam.set_mode(FollowCamera.Mode.FIRST_PERSON if i == 0 else FollowCamera.Mode.CHASE, cam.is_on_air()))
 	view.add_child(vb)
+	var ha := _row("Engel yardımı")
+	var hb := OptionButton.new()
+	hb.add_item("Açık")
+	hb.add_item("Kapalı")
+	hb.selected = 0 if _cfg().get_value("hurdle_assist") > 0.5 else 1
+	hb.tooltip_text = "Pistte ideal kalkış çizgisi; biraz erken basılan sıçrama ideal noktaya ertelenir"
+	hb.item_selected.connect(func(i: int): _cfg().set_value("hurdle_assist", 1.0 if i == 0 else 0.0))
+	ha.add_child(hb)
 	var gfx := get_node_or_null(^"/root/Graphics")
 	if gfx:
 		var q := _row("Grafik kalitesi")

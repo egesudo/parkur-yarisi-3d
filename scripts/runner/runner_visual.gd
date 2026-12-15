@@ -55,6 +55,9 @@ var _clips := {}                       # logical name -> clip name in the model
 var _gait := false                     # model has the phase-locked Jog/Run/Sprint set
 var lead_leg := 1                      ## hurdling lead leg: 1 = left, -1 = right (registry)
 var _phase := 0.0                      # gait phase of the loco blend, tracked alongside the tree
+var _stride_k := 1.0                   # athlete height / clip design height: taller = longer stride
+var _acc_fwd := 0.0                    # smoothed forward acceleration (m/s^2)
+var _land_dip := 0.0                   # trunk pitch after a landing (rad), decays
 
 ## design speed (m/s) and cycle time (s per 2 steps) of the generated gait clips (LOCO)
 const GAIT_SPEED := {"jog": 4.0, "run": 7.5, "sprint": 10.2}
@@ -100,6 +103,9 @@ func _on_landed(impact_speed: float) -> void:
 	# squash & stretch suits the procedural fallback; a rigged human only gets a hint of it
 	var k := 0.25 if animated else 1.0
 	_squash = clampf(impact_speed * 0.02, 0.0, 0.22) * k
+	if animated and body.athletics:
+		# touchdown after a barrier: the trunk carries on forward over the landing leg
+		_land_dip = clampf(impact_speed * 0.03, 0.0, 0.1)
 
 
 # ------------------------------------------------------------------ animation tree
@@ -111,7 +117,9 @@ func _setup_animation() -> void:
 	var ap := players[0] as AnimationPlayer
 	var wanted: Dictionary = AssetLibrary.get_animation_map(body.character_id)
 	var available := ap.get_animation_list()
-	lead_leg = -1 if str(AssetLibrary.get_entry(body.character_id).get("lead_leg", "left")) == "right" else 1
+	var entry := AssetLibrary.get_entry(body.character_id)
+	lead_leg = -1 if str(entry.get("lead_leg", "left")) == "right" else 1
+	_stride_k = clampf(float(entry.get("target_height", 1.8)) / 1.8, 0.85, 1.15)
 	for key in ["idle", "jog", "run", "sprint", "jump", "hurdle", "hurdle_r", "fall", "slide", "stumble", "set", "tired"]:
 		var clip := _find_clip(available, String(wanted.get(key, key)), key)
 		if not clip.is_empty():
@@ -240,7 +248,7 @@ func _update_animation() -> void:
 		_anim_state = target
 		anim_tree.set("parameters/state/transition_request", target)
 	anim_tree.set("parameters/loco/blend_position", speed)
-	var scale := _cadence(speed) * _stride_adjust(speed)
+	var scale := _drive_cadence(_cadence(speed)) * _stride_adjust(speed)
 	anim_tree.set("parameters/cadence/scale", scale)
 	if _anim_state == "loco":
 		_phase = fposmod(_phase + get_physics_process_delta_time() * scale / GAIT_CLIP_LEN, 1.0)
@@ -250,6 +258,15 @@ func _update_animation() -> void:
 			tired = 0.0
 		_tired = lerpf(_tired, tired, 0.05)
 		anim_tree.set("parameters/tired/add_amount", _tired)
+
+
+## out of the blocks (drive phase): short, quick steps - the step rate is near its maximum
+## from the first strides although the speed is still low
+func _drive_cadence(c: float) -> float:
+	if not _gait or not body.athletics:
+		return c
+	var drive := clampf((_acc_fwd - 1.5) / 5.0, 0.0, 1.0) * 0.7
+	return lerpf(c, maxf(c, GAIT_CLIP_LEN / (GAIT_PERIOD.sprint * 1.05 * _stride_k)), drive)
 
 
 ## lead leg for a take-off now: the trail leg is the one in (or just out of) stance
@@ -296,7 +313,7 @@ func _cadence(speed: float) -> float:
 		period = lerpf(GAIT_PERIOD.jog, GAIT_PERIOD.run, (speed - js) / (rs - js))
 	else:
 		period = minf(js * GAIT_PERIOD.jog / maxf(speed, 0.1), 1.25)
-	return GAIT_CLIP_LEN / period
+	return GAIT_CLIP_LEN / (period * _stride_k)
 
 
 ## the ball of a foot comes down to the ground (it rests at 3 cm in the gait clips' stance)
@@ -336,8 +353,10 @@ func _physics_process(delta: float) -> void:
 	if animated and _gait:
 		# inverted pendulum: the line from the foot to the centre of mass tilts by atan(a / g),
 		# forward out of the blocks (~30 deg) and into the bend (~15 deg at 10 m/s on a 37 m radius)
-		target_lean = Vector2(clampf(atan2(local_acc.z, 9.81), -0.2, 0.55),
+		# drive phase out of the blocks up to ~42 deg; braking leans back only a little
+		target_lean = Vector2(clampf(atan2(local_acc.z, 9.81), -0.12, 0.72),
 							  clampf(atan2(-local_acc.x, 9.81), -0.32, 0.32))
+	_acc_fwd = lerpf(_acc_fwd, local_acc.z if body.is_grounded else _acc_fwd, 1.0 - exp(-6.0 * delta))
 	if not body.is_grounded or body.state != RunnerBody.State.GROUNDED:
 		target_lean = Vector2.ZERO
 	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta))
@@ -354,7 +373,8 @@ func _physics_process(delta: float) -> void:
 	var sy := 1.0 - _squash
 	var sxz := 1.0 / sqrt(maxf(sy, 0.1))
 	pose.scale = Vector3(sxz, sy, sxz)
-	pose.rotation.x = _lean.x + _pose_tilt
+	_land_dip = lerpf(_land_dip, 0.0, 1.0 - exp(-7.0 * delta))
+	pose.rotation.x = _lean.x + _pose_tilt + _land_dip
 	pose.rotation.z = _lean.y + (sin(_wobble_t * 0.7) * 0.3 if (not animated and body.state == RunnerBody.State.STUMBLING) else 0.0)
 
 
