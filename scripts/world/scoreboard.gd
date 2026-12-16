@@ -17,7 +17,8 @@ func _ready() -> void:
 	add_child(AssetLibrary.instantiate("stadium/scoreboard"))
 	_vp = SubViewport.new()
 	_vp.size = Vector2i(1024, 448)
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# redrawn only when the text changes (_refresh): the board changes 4 times a second at most
+	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_vp)
 	var bg := ColorRect.new()
 	bg.color = Color(0.02, 0.04, 0.10)
@@ -66,12 +67,20 @@ func _process(delta: float) -> void:
 
 func _refresh() -> void:
 	var mgr := get_tree().get_first_node_in_group(&"race_manager") if is_inside_tree() else null
+	var texts: PackedStringArray = []
 	if mgr == null or mgr.runners.is_empty():
-		_clock.text = ""
+		texts = ["", "400 m", "Engelli Koşu", "", ""]
+	else:
+		texts.append("%.1f" % mgr.race_time)
+		var order: Array = mgr.standings()
 		for i in _rows.size():
-			_rows[i].text = ["400 m", "Engelli Koşu", "", ""][i]
-		return
-	_clock.text = "%.1f" % mgr.race_time
-	var order: Array = mgr.standings()
-	for i in _rows.size():
-		_rows[i].text = ("%d.  %s" % [i + 1, order[i].display_name]) if i < order.size() else ""
+			texts.append(("%d.  %s" % [i + 1, order[i].display_name]) if i < order.size() else "")
+	var labels: Array[Label] = [_clock]
+	labels.append_array(_rows)
+	var changed := false
+	for i in labels.size():
+		if labels[i].text != texts[i]:
+			labels[i].text = texts[i]
+			changed = true
+	if changed:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE

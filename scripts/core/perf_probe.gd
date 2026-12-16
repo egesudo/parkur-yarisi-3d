@@ -4,7 +4,7 @@ extends Node
 ## desktop "-- --perf [--bench=mixed]". Prints a summary every few seconds to the console
 ## (the browser console on the web) and every long frame ("hitch") with what was going on.
 ## bench = the race runs by itself (all AI, no start screen) for repeatable measurements.
-## Experiments (not saved): q=0..3 graphics preset, scale=0.5..1 render scale, phys=Hz, shadows=0, msaa=0, crowd=0, steps=N, athletes=0.
+## Experiments (not saved): q=0..3 graphics preset, scale=0.5..1 render scale, phys=Hz, shadows=0, msaa=0, crowd=0, steps=N, athletes=0, fx=0, hud=0.
 ## Frame times are wall-clock: when a frame needs more physics steps than allowed, Godot slows
 ## game time down, so the engine's delta alone hides how slow the frames really are.
 
@@ -55,6 +55,15 @@ func _ready() -> void:
 		Engine.physics_ticks_per_second = int(a.phys)
 	if a.has("steps"):
 		Engine.max_physics_steps_per_frame = int(a.steps)
+	if a.has("fx"):                         # fx=0: no particle emitters at all
+		get_tree().node_added.connect(func(n: Node) -> void:
+			if a.fx == "0" and (n is GPUParticles3D or n is CPUParticles3D):
+				(n as Node3D).visible = false)
+	if a.has("hud"):                        # hud=0: no race HUD (its per-frame canvas redraws)
+		get_tree().node_added.connect(func(n: Node) -> void:
+			if a.hud == "0" and n is RaceHUD:
+				n.process_mode = Node.PROCESS_MODE_DISABLED
+				(n as CanvasLayer).visible = false)
 	if a.has("athletes"):                   # hide the athlete models (GPU share of the runners)
 		get_tree().node_added.connect(func(n: Node) -> void:
 			if n is RunnerVisual:
