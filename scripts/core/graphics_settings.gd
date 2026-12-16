@@ -26,6 +26,8 @@ func _ready() -> void:
 	quality = roundi(SettingsStore.get_number("graphics", "quality", def, 0, NAMES.size() - 1))
 	get_tree().node_added.connect(_on_node_added)
 	apply.call_deferred()
+	if PerfProbe.args().has("perf"):
+		add_child(PerfProbe.new())          # frame-time measurements (off unless asked for)
 
 
 func _unhandled_input(event: InputEvent) -> void:

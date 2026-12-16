@@ -26,7 +26,7 @@ func _ready() -> void:
 	var gfx := get_node_or_null(^"/root/Graphics")
 	if gfx == null or gfx.quality > 0:
 		for i in 4:
-			var p := _make_dust()
+			var p := make_dust()
 			add_child(p)
 			_dust.append(p)
 	for c in body.get_children():
@@ -118,7 +118,8 @@ func _on_track() -> bool:
 	return body.ground_surface == &"normal"
 
 
-func _make_dust() -> CPUParticles3D:
+## One dust puff emitter (also used by ShaderWarmup to compile its shader up front).
+static func make_dust() -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.amount = 8
 	p.lifetime = 0.55

@@ -7,12 +7,11 @@ extends RefCounted
 ## ordered so the visible side is on the LEFT of the direction of travel in (w, y) (inner/low ->
 ## outer/high for the stands). Normal of a segment e = (-e.y, e.x) in (w, y).
 
-const TRACK_SHADER := preload("res://shaders/track.gdshader")
-const INFIELD_SHADER := preload("res://shaders/infield.gdshader")
-const STANDS_SHADER := preload("res://shaders/stands.gdshader")
+## track, infield, stands and ad ribbon share one shader (a browser compiles each lit shader for
+## seconds); each material picks its branch with the "part" parameter
+const SURFACE_SHADER := preload("res://shaders/stadium_surface.gdshader")
 const CROWD_SHADER := preload("res://shaders/crowd.gdshader")
 const FLAG_SHADER := preload("res://shaders/flag.gdshader")
-const AD_SHADER := preload("res://shaders/ad_ribbon.gdshader")
 
 # stands layout (metres)
 const LOWER_ROWS := 20
@@ -121,6 +120,10 @@ static func _std(color: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D
 	m.albedo_color = color
 	m.roughness = rough
 	m.metallic = metal
+	# black emission: no light added, but the same shader as the emissive floodlights (one shader
+	# less for the browser to compile)
+	m.emission_enabled = true
+	m.emission = Color.BLACK
 	return m
 
 
@@ -130,7 +133,8 @@ static func _track_surface(track: StadiumTrack, root: Node3D) -> void:
 	var prof := PackedVector2Array([Vector2(0, 0.0), Vector2(track.stand_d() + 0.2, 0.0)])
 	var mesh := sweep(track, 0.0, prof, [Color.WHITE], 128, true)
 	var mat := ShaderMaterial.new()
-	mat.shader = TRACK_SHADER
+	mat.shader = SURFACE_SHADER
+	mat.set_shader_parameter("part", 0)
 	mat.set_shader_parameter("lane_width", track.lane_width)
 	mat.set_shader_parameter("lanes", track.lane_count)
 	mat.set_shader_parameter("total", track.total())
@@ -180,7 +184,8 @@ static func _infield(track: StadiumTrack, root: Node3D) -> void:
 			tri.call(ctr, v1, v0)
 	var mesh := st.commit()
 	var mat := ShaderMaterial.new()
-	mat.shader = INFIELD_SHADER
+	mat.shader = SURFACE_SHADER
+	mat.set_shader_parameter("part", 1)
 	mat.set_shader_parameter("grass_half", Vector2(hl, track.kerb_radius - 3.0))
 	_mi(root, "Infield", mesh, mat, false)
 
@@ -227,7 +232,8 @@ static func _stands(track: StadiumTrack, root: Node3D) -> Dictionary:
 	prof.append(Vector2(w, 0.0)); cols.append(conc)          # outer facade
 	var mesh := sweep(track, track.stand_d(), prof, cols, 40)
 	var mat := ShaderMaterial.new()
-	mat.shader = STANDS_SHADER
+	mat.shader = SURFACE_SHADER
+	mat.set_shader_parameter("part", 2)
 	_mi(root, "Stands", mesh, mat, true)
 	return {"rows": rows, "top": top, "back_w": w, "back_y": y}
 
@@ -305,7 +311,8 @@ static func _ad_ribbon(track: StadiumTrack, root: Node3D) -> void:
 	root.add_child(vp)
 	var front := sweep(track, d, PackedVector2Array([Vector2(0, 0.05), Vector2(0, 1.0)]), [Color.WHITE], 64)
 	var mat := ShaderMaterial.new()
-	mat.shader = AD_SHADER
+	mat.shader = SURFACE_SHADER
+	mat.set_shader_parameter("part", 3)
 	mat.set_shader_parameter("slogans", vp.get_texture())
 	_mi(root, "AdRibbon", front, mat, false)
 	var back := sweep(track, d, PackedVector2Array([Vector2(0, 1.0), Vector2(0.18, 1.0), Vector2(0.18, 0.0)]),

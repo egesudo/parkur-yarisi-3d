@@ -77,6 +77,16 @@ func _ready() -> void:
 	pm.name = "PauseMenu"
 	pm.manager = self
 	add_child(pm)
+	if ShaderWarmup.wanted():
+		# browser: compile the shaders behind a loading screen first (see ShaderWarmup)
+		set_physics_process(false)
+		var w := ShaderWarmup.new()
+		w.name = "ShaderWarmup"
+		for e in ROSTER:
+			w.characters.append(e[1])
+		add_child(w)
+		await w.finished
+		set_physics_process(true)
 	if ModeMenu.should_show(self):
 		# start screen first; nothing runs until a race is picked
 		set_physics_process(false)

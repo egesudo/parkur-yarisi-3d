@@ -20,6 +20,8 @@ func _go() -> void:
 	var mgr: RaceManager = scene.get_node("RaceManager")
 	mgr.countdown_seconds = 2
 	root.add_child(scene)
+	while not mgr.has_node(^"ModeMenu"):      # the browser renderer compiles shaders first
+		await process_frame
 	for i in 90:
 		await process_frame
 	await _shot(dir, "m0_menu.png")

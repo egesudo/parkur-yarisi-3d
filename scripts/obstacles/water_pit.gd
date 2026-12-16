@@ -110,6 +110,8 @@ func _build_visual() -> void:
 	var rim_mat := StandardMaterial3D.new()
 	rim_mat.albedo_color = Color(0.9, 0.9, 0.88)
 	rim_mat.roughness = 0.6
+	rim_mat.emission_enabled = true          # black: same shader as the stadium's (see StadiumBuilder._std)
+	rim_mat.emission = Color.BLACK
 	for sz in [[Vector3(width + 0.2, 0.07, 0.1), Vector3(0, 0.035, LENGTH + 0.05)],
 			[Vector3(0.1, 0.07, LENGTH), Vector3(-width * 0.5 - 0.05, 0.035, LENGTH * 0.5)],
 			[Vector3(0.1, 0.07, LENGTH), Vector3(width * 0.5 + 0.05, 0.035, LENGTH * 0.5)]]:
