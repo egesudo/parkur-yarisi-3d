@@ -430,6 +430,7 @@ static func _flags(track: StadiumTrack, root: Node3D, stands: Dictionary) -> voi
 ## rest; each band is drawn by one MultiMesh per LOD, switched by visibility ranges
 ## (CROWD_LOD per quality preset). CrowdDirector makes the sectors react to the race.
 const CROWD_SECTORS := 32
+const CROWD_CHUNK := 4      ## sectors per MultiMesh: every draw call is expensive on WebGL (ANGLE)
 const CROWD_FRONT_ROWS := 4
 const CROWD_LOD := [Vector2(0, 0), Vector2(0, 40), Vector2(34, 58), Vector2(45, 85)]   ## LOD0->1, LOD1->2 (m)
 const CROWD_TEAMS := [Color(0.80, 0.10, 0.12), Color(0.10, 0.28, 0.72), Color(0.95, 0.78, 0.10),
@@ -492,18 +493,22 @@ static func _crowd(track: StadiumTrack, root: Node3D) -> void:
 			var colour: Color = teams[sector][rng.randi() % 2] if fan else CROWD_CASUAL[rng.randi() % CROWD_CASUAL.size()]
 			colour.a = rng.randf()
 			var build := pow(rng.randf(), 1.6) * 0.49
-			var custom := Color(rng.randf(), pow(rng.randf(), 1.3), float(hair + 8 * top + (32 if scarf else 0)),
+			var custom := Color(rng.randf(), pow(rng.randf(), 1.3), float(hair + 8 * top + (32 if scarf else 0) + 64 * sector),
 				build + (0.5 if fem else 0.0))
 			bands[sector][0 if r < CROWD_FRONT_ROWS else 1].append([r, xf, custom, colour])
 	var director := CrowdDirector.new()
 	director.name = "CrowdDirector"
 	director.track = track
 	root.add_child(director)
-	var lod_nodes := []                      # [MultiMeshInstance3D, lod, band]
+	director.setup(CROWD_SECTORS, data.materials)
 	for sec in CROWD_SECTORS:
-		var nodes := []
+		director.add_sector((sec + 0.5) / CROWD_SECTORS * total)
+	var lod_nodes := []                      # [MultiMeshInstance3D, lod, band]
+	for chunk in CROWD_SECTORS / CROWD_CHUNK:
 		for band in 2:
-			var list: Array = bands[sec][band]
+			var list: Array = []
+			for sec in range(chunk * CROWD_CHUNK, (chunk + 1) * CROWD_CHUNK):
+				list.append_array(bands[sec][band])
 			if list.is_empty():
 				continue
 			# front rows first: lower quality presets keep the rows nearest the track
@@ -520,15 +525,13 @@ static func _crowd(track: StadiumTrack, root: Node3D) -> void:
 					mm.set_instance_custom_data(i, list[i][2])
 					mm.set_instance_color(i, list[i][3])
 				var mmi := MultiMeshInstance3D.new()
-				mmi.name = "Crowd%d_%d_%d" % [sec, band, lod]
+				mmi.name = "Crowd%d_%d_%d" % [chunk, band, lod]
 				mmi.multimesh = mm
 				mmi.material_override = data.materials[lod]
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mmi.extra_cull_margin = 1.0              # standing up / arms in the air
 				root.add_child(mmi)
-				nodes.append(mmi)
 				lod_nodes.append([mmi, lod, band])
-		director.add_sector((sec + 0.5) / CROWD_SECTORS * total, nodes)
 	var apply_quality := func(level: int):
 		var q := clampi(level, 0, 3)
 		var r: Vector2 = CROWD_LOD[q]

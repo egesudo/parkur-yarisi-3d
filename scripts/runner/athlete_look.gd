@@ -15,8 +15,6 @@ const HAIR := preload("res://shaders/athlete_hair.gdshader")
 const TEX_SKIN := preload("res://shaders/athlete_tex_skin.gdshader")
 const TEX_CLOTH := preload("res://shaders/athlete_tex_cloth.gdshader")
 const TEX_HAIR := preload("res://shaders/athlete_tex_hair.gdshader")
-const SHELL := preload("res://shaders/athlete_hairshell.gdshader")
-const TEX_SHOE := preload("res://shaders/athlete_tex_shoe.gdshader")
 const ANATOMY_PATH := "res://assets/models/characters/tex/anatomy_normal.png"   ## shared by every textured athlete
 
 ## material name prefix -> cloth kind (see athlete_cloth.gdshader)
@@ -129,9 +127,14 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 				else:                 # wet cornea
 					d.roughness = 0.05
 					d.metallic_specular = 0.75
-					d.clearcoat_enabled = true
-					d.clearcoat = 1.0
-					d.clearcoat_roughness = 0.02
+					if _web_light():
+						# same shader variant as the lashes: one compile less (~12 s on a first web visit)
+						d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+						d.cull_mode = BaseMaterial3D.CULL_DISABLED
+					else:
+						d.clearcoat_enabled = true
+						d.clearcoat = 1.0
+						d.clearcoat_roughness = 0.02
 					var et: Array = look.get("eye_tint", [1, 1, 1])
 					d.albedo_color = Color(et[0], et[1], et[2])
 				mesh_inst.set_surface_override_material(i, d)
@@ -150,7 +153,8 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 					sm.set_shader_parameter("anatomy_normal", load(ANATOMY_PATH))
 				sm.set_shader_parameter("definition", float(look.get("definition", 0.8)))
 			elif n.begins_with("HairShell_"):
-				sm.shader = SHELL
+				sm.shader = TEX_HAIR
+				sm.set_shader_parameter("mode", 1)
 				sm.set_shader_parameter("hair_color", hc)
 				sm.set_shader_parameter("curl", 1.0 if float(look.get("hlen", 1.0)) > 1.5 else 0.0)
 			elif n.begins_with("Cloth_"):
@@ -162,7 +166,8 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 				sm.set_shader_parameter("body_k", float(look.get("k", 1.0)))
 				_bib.append(sm)
 			elif n.begins_with("ShoeTex_"):
-				sm.shader = TEX_SHOE
+				sm.shader = TEX_HAIR
+				sm.set_shader_parameter("mode", 2)
 				sm.set_shader_parameter("tex", std.albedo_texture)
 				var sc: Array = look.get("shoe", [0.32, 0.36, 0.44])
 				var ac: Array = look.get("shoe_accent", [0.92, 0.92, 0.94])
@@ -181,6 +186,11 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 			sm.set_shader_parameter("sweat", sweat)
 			_slots.append([mesh_inst, i, sm])
 			_mats.append(sm)
+
+
+## Web renderer: drop material features that would each cost another shader compile.
+static func _web_light() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
 func is_enabled() -> bool:

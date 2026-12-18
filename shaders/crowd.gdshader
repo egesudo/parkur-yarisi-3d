@@ -3,10 +3,13 @@ shader_type spatial;
 // drawn with MultiMesh. Every instance picks its own look and plays its own clip:
 //   INSTANCE_CUSTOM  x = seed, y = skin tone 0..1,
 //                    z = hair (0 none, 1 short, 2 long, 3 ponytail, 4 curly, 5 cap, 6 beanie)
-//                        + 8 * top (0 t-shirt, 1 long sleeve, 2 jacket, 3 tank top) + 32 * scarf,
+//                        + 8 * top (0 t-shirt, 1 long sleeve, 2 jacket, 3 tank top) + 32 * scarf
+//                        + 64 * sector (CrowdDirector's stand sector 0..31),
 //                    w = build 0..0.49 (+0.5 = female)
 //   INSTANCE COLOR   rgb = top colour, a = trousers choice
-// The sector's mode (CrowdDirector, instance uniforms) decides what people do; each person
+// The sector's mode (CrowdDirector, one texel per sector in `sectors`: r previous mode, g mode,
+// b time of the change, a excitement) decides what people do - several sectors share one
+// MultiMesh, so a stand costs a few draw calls instead of one per sector. Each person
 // reacts with their own delay and temperament.
 //   modes: 0 calm, 1 applause, 2 standing ovation, 3 sit down, 4 "ohh"
 //   clips: 0 sit_idle, 1 sit_lean, 2 sit_clap, 3 sit_ohh, 4 stand_up, 5 stand_cheer,
@@ -23,10 +26,7 @@ uniform bool interp = true;          // blend between baked frames (near LOD onl
 uniform bool face_detail = false;    // near LOD: eyes, brows, mouth, beard, glasses
 
 global uniform float crowd_time;
-instance uniform float c_mode = 0.0;
-instance uniform float c_prev = 0.0;
-instance uniform float c_t0 = -1000.0;
-instance uniform float c_exc = 0.5;
+uniform sampler2D sectors : filter_nearest;   // CrowdDirector: 1 texel per sector (RGBA float)
 instance uniform float force_clip = -1.0;    // previews: play this clip at force_t
 instance uniform float force_t = 0.0;
 
@@ -87,7 +87,7 @@ void vertex() {
 	v_cust = INSTANCE_CUSTOM;
 	v_col = COLOR;
 	float seed = v_cust.x;
-	int st = int(v_cust.z + 0.5);
+	int st = int(v_cust.z + 0.5) % 64;
 	int hair = st % 8;
 	bool scarf = st >= 32;
 	float fem = step(0.5, v_cust.w);
@@ -116,6 +116,11 @@ void vertex() {
 	if (force_clip >= 0.0) {
 		sample_clip(int(force_clip), force_t, vid, 1.0, p, n);
 	} else {
+		vec4 sd = texelFetch(sectors, ivec2(int(v_cust.z + 0.5) / 64, 0), 0);
+		float c_prev = sd.r;
+		float c_mode = sd.g;
+		float c_t0 = sd.b;
+		float c_exc = sd.a;
 		float now = crowd_time;
 		float t = now - c_t0 - fract(seed * 3.7) * 0.7;      // own reaction delay
 		if (t < 0.0) {
@@ -150,7 +155,7 @@ vec3 skin_tone(float k) {
 
 void fragment() {
 	float seed = v_cust.x;
-	int st = int(v_cust.z + 0.5);
+	int st = int(v_cust.z + 0.5) % 64;
 	int top = (st / 8) % 4;
 	bool fem = v_cust.w >= 0.5;
 	vec3 skin = skin_tone(v_cust.y);

@@ -20,10 +20,23 @@ var _t := 0.0
 var _eval := 0.0
 var _mgr: RaceManager
 var _finish_t := -1.0
+var _img: Image                     ## 1 texel per sector: r previous mode, g mode, b since, a excitement
+var _tex: ImageTexture
+var _dirty := false
 
 
-func add_sector(s: float, nodes: Array) -> void:
-	sectors.append({"s": s, "nodes": nodes, "mode": CALM, "exc": 0.0, "since": -100.0, "hold": 0.0})
+## The crowd materials read each sector's state from one small texture, so the MultiMeshes can
+## span several sectors (fewer draw calls) and a mode change is one texel, not a node update.
+func setup(sector_count: int, materials: Array) -> void:
+	_img = Image.create(sector_count, 1, false, Image.FORMAT_RGBAF)
+	_img.fill(Color(CALM, CALM, -1000.0, 0.5))
+	_tex = ImageTexture.create_from_image(_img)
+	for m: ShaderMaterial in materials:
+		m.set_shader_parameter(&"sectors", _tex)
+
+
+func add_sector(s: float) -> void:
+	sectors.append({"s": s, "i": sectors.size(), "mode": CALM, "exc": 0.0, "since": -100.0, "hold": 0.0})
 
 
 func _ready() -> void:
@@ -33,6 +46,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	RenderingServer.global_shader_parameter_set(&"crowd_time", _t)
+	if _dirty:
+		_tex.update(_img)
+		_dirty = false
 	_eval -= delta
 	if _eval > 0.0:
 		return
@@ -88,11 +104,8 @@ func _set_mode(sec: Dictionary, mode: int, exc: float, hold := 0.0, force := fal
 		return
 	if not force and _t - sec.since < MIN_DWELL:
 		return
-	for n: GeometryInstance3D in sec.nodes:
-		n.set_instance_shader_parameter(&"c_prev", float(sec.mode))
-		n.set_instance_shader_parameter(&"c_mode", float(mode))
-		n.set_instance_shader_parameter(&"c_t0", _t)
-		n.set_instance_shader_parameter(&"c_exc", exc if mode != SIT_DOWN else sec.exc)
+	_img.set_pixel(sec.i, 0, Color(float(sec.mode), float(mode), _t, exc if mode != SIT_DOWN else sec.exc))
+	_dirty = true
 	sec.mode = mode
 	if mode != SIT_DOWN:
 		sec.exc = exc
