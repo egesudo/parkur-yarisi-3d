@@ -3,49 +3,49 @@
 
   "characters": {
     "runner_player": {
-      "path": "res://assets/models/characters/runner_player.glb",
+      "path": "res://assets/models/characters/runner_player.gltf", "look": "res://assets/models/characters/runner_player_look.json",
       "fallback": "res://assets/models/generated/char_runner_player.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.78, "body_mass": 64, "skeleton": "humanoid", "lead_leg": "left",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai1": {
-      "path": "res://assets/models/characters/runner_ai1.glb",
+      "path": "res://assets/models/characters/runner_ai1.gltf", "look": "res://assets/models/characters/runner_ai1_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai1.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.88, "body_mass": 79, "skeleton": "humanoid", "lead_leg": "right",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai2": {
-      "path": "res://assets/models/characters/runner_ai2.glb",
+      "path": "res://assets/models/characters/runner_ai2.gltf", "look": "res://assets/models/characters/runner_ai2_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai2.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.72, "body_mass": 61, "skeleton": "humanoid", "lead_leg": "left",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai3": {
-      "path": "res://assets/models/characters/runner_ai3.glb",
+      "path": "res://assets/models/characters/runner_ai3.gltf", "look": "res://assets/models/characters/runner_ai3_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai3.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.91, "body_mass": 86, "skeleton": "humanoid", "lead_leg": "left",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai4": {
-      "path": "res://assets/models/characters/runner_ai4.glb",
+      "path": "res://assets/models/characters/runner_ai4.gltf", "look": "res://assets/models/characters/runner_ai4_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai4.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.82, "body_mass": 74, "skeleton": "humanoid", "lead_leg": "right",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai5": {
-      "path": "res://assets/models/characters/runner_ai5.glb",
+      "path": "res://assets/models/characters/runner_ai5.gltf", "look": "res://assets/models/characters/runner_ai5_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai5.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.7, "body_mass": 57, "skeleton": "humanoid", "lead_leg": "left",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai6": {
-      "path": "res://assets/models/characters/runner_ai6.glb",
+      "path": "res://assets/models/characters/runner_ai6.gltf", "look": "res://assets/models/characters/runner_ai6_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai6.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.92, "body_mass": 84, "skeleton": "humanoid", "lead_leg": "right",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
     },
     "runner_ai7": {
-      "path": "res://assets/models/characters/runner_ai7.glb",
+      "path": "res://assets/models/characters/runner_ai7.gltf", "look": "res://assets/models/characters/runner_ai7_look.json",
       "fallback": "res://assets/models/generated/char_runner_ai7.glb",
       "scale": 1.0, "rotation_y": 0, "target_height": 1.74, "body_mass": 62, "skeleton": "humanoid", "lead_leg": "left",
       "animations": { "idle": "Idle", "run": "Run", "sprint": "Sprint", "jump": "Jump", "fall": "Fall", "slide": "Slide", "stumble": "Stumble" }
