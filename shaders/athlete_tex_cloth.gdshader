@@ -61,6 +61,8 @@ int kkey(int r, float vb, float ang, float x, bool right) {
 	return r == 1 ? torso_key(vb, ang, x) : leg_key(HIP - vb, ang, right);
 }
 
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+// (left out of the web renderer: ANGLE / D3D11 takes seconds to compile these loops)
 // distance (m) to the nearest cut: x = distance, y = 1 hem (open edge), 2 seam (panel join)
 vec2 edge_dist(int r, float vb, float ang, float x, bool right, int k) {
 	float dpm = r == 1 ? 382.0 : 820.0;          // degrees around per metre of surface
@@ -88,6 +90,7 @@ vec2 edge_dist(int r, float vb, float ang, float x, bool right, int k) {
 	}
 	return best;
 }
+#endif
 
 float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 
@@ -123,6 +126,7 @@ void fragment() {
 		wf *= detail;
 		nm.y += comp * wf * cos(ph * 6.2831) * 0.55;
 		col *= mix(1.0, 0.94 + 0.06 * sin(ph * 6.2831), comp * wf);
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 		// --- hems and seams (only where they can resolve on screen)
 		float px_m = fwidth(vb);
 		if (px_m < 0.004 && detail > 0.5) {
@@ -149,6 +153,7 @@ void fragment() {
 				rough += 0.05 * step(e.x, 0.0026);
 			}
 		}
+#endif
 		NORMAL_MAP = normalize(vec3(nm, 1.0)) * 0.5 + 0.5;
 	}
 	ALBEDO = (r == 2 && OS_DBG) ? vec3(fract(UV.x * 8.0), fract(UV2.x), fract((1.0 - UV.y) * 10.0)) : col;

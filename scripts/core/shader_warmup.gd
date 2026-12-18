@@ -167,8 +167,11 @@ func _run() -> void:
 	_bar.max_value = todo.size()
 	var t0 := Time.get_ticks_usec()
 	var costs: Array = []
+	var trace := PerfProbe.args().has("perf")   # name each one first: a hang shows which
 	for i in todo.size():
 		var t := Time.get_ticks_usec()
+		if trace:
+			print("[warmup] %d/%d %s  (%s)" % [i + 1, todo.size(), material_key(todo[i][0], todo[i][1]), todo[i][0].name])
 		var d := (todo[i][0] as Node).duplicate(0) as GeometryInstance3D  # no script: only drawn
 		d.visible = true
 		if todo[i][1] != null and not d is Label3D and not d is SpriteBase3D:
