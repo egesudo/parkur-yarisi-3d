@@ -11,7 +11,8 @@ extends Node
 ##
 ## Compatibility renderer (browser / WebGL 2): SSAO, SSIL, volumetric fog, SDFGI, TAA and FSR do
 ## not exist there, so they are left off; shadows stop at 4096, glow and MSAA still scale with
-## the preset, and a browser starts at Medium until the player picks something else.
+## the preset, and a browser starts at Medium until the player picks something else (if a race
+## then runs slowly, AutoQuality tries Low and keeps it only where it helps).
 
 signal quality_changed(level: int)
 
@@ -19,6 +20,7 @@ enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 const NAMES := ["Düşük", "Orta", "Yüksek", "Ultra"]
 
 var quality: int = Quality.HIGH
+var _auto: AutoQuality
 
 
 func _ready() -> void:
@@ -28,6 +30,9 @@ func _ready() -> void:
 	apply.call_deferred()
 	if PerfProbe.args().has("perf"):
 		add_child(PerfProbe.new())          # frame-time measurements (off unless asked for)
+	if AutoQuality.wanted() and not PerfProbe.args().has("q"):
+		_auto = AutoQuality.new()
+		add_child(_auto)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -35,10 +40,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_quality((quality + 1) % NAMES.size())
 
 
+## the player's choice: saved, and ends the automatic one
 func set_quality(q: int) -> void:
+	if _auto:
+		_auto.stop()
 	quality = clampi(q, 0, NAMES.size() - 1)
 	SettingsStore.put("graphics", "quality", quality)   # the old code rewrote the whole file
 	SettingsStore.save()                                 # here and lost the audio settings
+	apply()
+	quality_changed.emit(quality)
+
+
+## a quality for this session only (AutoQuality)
+func use_quality(q: int) -> void:
+	quality = clampi(q, 0, NAMES.size() - 1)
 	apply()
 	quality_changed.emit(quality)
 

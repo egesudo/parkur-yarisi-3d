@@ -213,7 +213,7 @@ func set_condition(new_sweat: float, new_exertion: float) -> void:
 	_push()
 
 
-## Per physics step from RunnerVisual: speed in m/s, stamina 0..1.
+## Per frame from RunnerVisual: speed in m/s, stamina 0..1.
 func update(delta: float, speed: float, stamina: float) -> void:
 	var effort := clampf(speed / 9.0, 0.0, 1.2)
 	_effort_time += delta * effort
@@ -234,7 +234,7 @@ func strike(side: int, speed: float) -> void:
 	_jig_amp[side] = JIG_AMP * clampf(speed / 9.0, 0.25, 1.15)
 
 
-## Per step from RunnerVisual: head position in the world and the skeleton's basis (the
+## Per frame from RunnerVisual: head position in the world and the skeleton's basis (the
 ## shaders work in the skeleton's space).
 func update_motion(delta: float, head: Vector3, basis: Basis, speed: float) -> void:
 	if not _enabled or delta <= 0.0:
@@ -242,7 +242,7 @@ func update_motion(delta: float, head: Vector3, basis: Basis, speed: float) -> v
 	_speed = speed
 	# ponytail: a damped spring hanging from the head, pushed by the head's acceleration
 	# and trailing back a little in the running wind
-	if _head_prev.x == INF or head.distance_to(_head_prev) > 0.5:
+	if _head_prev.x == INF or head.distance_to(_head_prev) > maxf(0.5, 25.0 * delta):
 		_head_v = Vector3.INF                      # first step or a respawn: no fake kick
 	elif not _hair.is_empty():
 		var v := (head - _head_prev) / delta
@@ -252,10 +252,13 @@ func update_motion(delta: float, head: Vector3, basis: Basis, speed: float) -> v
 		_head_v = v
 		var w := TAU * TAIL_FREQ
 		var rest := Vector3(0.0, 0.012, -0.03) * clampf(speed / 9.0, 0.0, 1.0)
-		var f := -w * w * (_tail - rest) - 2.0 * TAIL_DAMP * w * _tail_v - acc * 0.5
-		_tail_v += f * delta
-		_tail = (_tail + _tail_v * delta).limit_length(TAIL_MAX)
-		_tail_v = _tail_v.limit_length(3.0)
+		var steps := clampi(ceili(delta * 60.0), 1, 6)     # slow frames: the spring in small steps
+		var h := delta / steps
+		for i in steps:
+			var f := -w * w * (_tail - rest) - 2.0 * TAIL_DAMP * w * _tail_v - acc * 0.5
+			_tail_v += f * h
+			_tail = (_tail + _tail_v * h).limit_length(TAIL_MAX)
+			_tail_v = _tail_v.limit_length(3.0)
 		for m in _hair:
 			m.set_shader_parameter("swing", _tail)
 	_head_prev = head

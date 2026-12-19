@@ -77,7 +77,7 @@ func build(t: StadiumTrack) -> void:
 	for lane in range(5, n + 1):
 		_hurdle(364.0, lane)
 	_banner(380.0, 1, n, 4 * lw, 0.5, Color(0.65, 0.25, 0.85), Color(1.0, 0.85, 0.25), 4 * lw)
-	entries.sort_custom(func(a, b): return a.s < b.s)
+	_finish()
 
 
 ## 400 m hurdles: the hurdles stand at the same distance from each lane's (staggered) start,
@@ -89,7 +89,22 @@ func _build_400h() -> void:
 		for j in 10:
 			var to_go := (t.total() - t.start_s) - (H400_FIRST + H400_SPACING * j)
 			_hurdle(t.lane_s(full - to_go, lane), lane, HURDLE_400)
+	_finish()
+
+
+## entries in track order, then one batch draws all the hurdles
+func _finish() -> void:
 	entries.sort_custom(func(a, b): return a.s < b.s)
+	var hurdles: Array[TrackHurdle] = []
+	for e in entries:
+		if e.kind == &"hurdle":
+			hurdles.append(e.node)
+	if hurdles.is_empty():
+		return
+	var batch := HurdleBatch.new()
+	batch.name = "HurdleBatch"
+	add_child(batch)
+	batch.setup(hurdles)
 
 
 func _entry(s: float, d0: float, d1: float, kind: StringName, node: Node, h := -1.0) -> void:
@@ -102,6 +117,7 @@ func _hurdle(s: float, lane: int, height := TrackHurdle.BAR_HEIGHT) -> void:
 	var h := TrackHurdle.new()
 	h.name = "Hurdle_%d_%d" % [int(s), lane]
 	h.height = height
+	h.batched = true
 	h.transform = track.frame(s, track.lane_centre(lane))
 	add_child(h)
 	_entry(s + 0.1, (lane - 1) * track.lane_width, lane * track.lane_width, &"hurdle", h, height)

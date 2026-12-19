@@ -58,7 +58,7 @@ func _early_jump() -> Array:
 			Input.action_release("jump")
 		if took < 0.0 and not p.is_grounded:
 			took = t
-		t += 1.0 / 120.0
+		t += 1.0 / Engine.physics_ticks_per_second
 	return [took, 1 if (h == null or h.touched_by(p)) else 0]
 
 

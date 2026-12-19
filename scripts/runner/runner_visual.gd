@@ -196,7 +196,9 @@ func _setup_animation() -> void:
 	anim_tree.tree_root = bt
 	ap.add_sibling(anim_tree)
 	anim_tree.anim_player = anim_tree.get_path_to(ap)
-	anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	# advanced by _process, once per rendered frame: at 20 fps a browser runs several physics
+	# steps per frame, and only the last pose of them was ever seen
+	anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim_tree.active = true
 	animated = true
 
@@ -220,7 +222,7 @@ func _find_clip(available: PackedStringArray, preferred: String, key: String) ->
 	return ""
 
 
-func _update_animation() -> void:
+func _update_animation(delta: float) -> void:
 	var speed := body.planar_speed
 	var target := "loco"
 	match body.state:
@@ -262,13 +264,14 @@ func _update_animation() -> void:
 	var scale := _drive_cadence(_cadence(speed)) * _stride_adjust(speed)
 	anim_tree.set("parameters/cadence/scale", scale)
 	if _anim_state == "loco":
-		_phase = fposmod(_phase + get_physics_process_delta_time() * scale / GAIT_CLIP_LEN, 1.0)
+		_phase = fposmod(_phase + delta * scale / GAIT_CLIP_LEN, 1.0)
 	if _clips.has("tired"):
 		var tired := 1.0 if body.winded else smoothstep(0.45, 0.08, body.stamina)
 		if not body.stamina_enabled:
 			tired = 0.0
-		_tired = lerpf(_tired, tired, 0.05)
+		_tired = lerpf(_tired, tired, 1.0 - exp(-6.0 * delta))
 		anim_tree.set("parameters/tired/add_amount", _tired)
+	anim_tree.advance(delta)
 
 
 ## out of the blocks (drive phase): short, quick steps - the step rate is near its maximum
@@ -328,7 +331,7 @@ func _cadence(speed: float) -> float:
 
 
 ## the ball of a foot comes down to the ground (it rests at 3 cm in the gait clips' stance)
-func _detect_strikes() -> void:
+func _detect_strikes(delta: float) -> void:
 	var on_ground := body.is_grounded and body.state == RunnerBody.State.GROUNDED and _anim_state == "loco"
 	var inv := model.global_transform.affine_inverse()
 	for side in 2:
@@ -340,7 +343,28 @@ func _detect_strikes() -> void:
 			_foot_up[side] = false
 			if on_ground and body.planar_speed > 1.5:
 				foot_strike.emit(p, side)
-				_phase = fposmod(_phase + 0.5 * _wrap(0.5 * side + 0.03 - _phase), 1.0)
+				# seen half a frame after the touchdown on average
+				var late := 0.5 * delta * _cadence(body.planar_speed) / GAIT_CLIP_LEN
+				_phase = fposmod(_phase + 0.5 * _wrap(0.5 * side + 0.03 + late - _phase), 1.0)
+
+
+# ------------------------------------------------------------------ per rendered frame
+
+## Pose, foot contacts and shader motion. The node transforms (turning, leaning) stay in the
+## physics step below, so physics interpolation keeps smoothing them.
+func _process(delta: float) -> void:
+	if body == null or delta <= 0.0:
+		return
+	_update_shadow(delta)
+	if animated:
+		_update_animation(delta)
+		if has_foot_contacts():
+			_detect_strikes(delta)
+	look.update(delta, body.planar_speed, body.stamina if body.stamina_enabled else 1.0)
+	if _head_bone >= 0 and look.is_enabled():
+		# interpolated: physics steps per frame vary, the raw position would jerk the hair
+		var xf := _skel.get_global_transform_interpolated()
+		look.update_motion(delta, xf * _skel.get_bone_global_pose(_head_bone).origin, xf.basis, body.planar_speed)
 
 
 # ------------------------------------------------------------------ per physics step
@@ -372,17 +396,8 @@ func _physics_process(delta: float) -> void:
 		target_lean = Vector2.ZERO
 	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta))
 
-	_update_shadow(delta)
-	if animated:
-		_update_animation()
-		if has_foot_contacts():
-			_detect_strikes()
-	else:
+	if not animated:
 		_procedural_pose(delta)
-	look.update(delta, Vector2(v.x, v.z).length(), body.stamina if body.stamina_enabled else 1.0)
-	if _head_bone >= 0 and look.is_enabled():
-		var head := _skel.global_transform * _skel.get_bone_global_pose(_head_bone).origin
-		look.update_motion(delta, head, _skel.global_transform.basis, Vector2(v.x, v.z).length())
 
 	_squash = lerpf(_squash, 0.0, 1.0 - exp(-10.0 * delta))
 	var sy := 1.0 - _squash

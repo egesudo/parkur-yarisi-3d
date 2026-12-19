@@ -41,7 +41,7 @@ func _initialize() -> void:
 	var played_3d := 0
 	var gun := false
 	var last_i: int = sfx._i3
-	for f in 120 * 9:
+	for f in Engine.physics_ticks_per_second * 9:
 		await physics_frame
 		played_3d += posmod(sfx._i3 - last_i, sfx.POOL_3D)
 		last_i = sfx._i3

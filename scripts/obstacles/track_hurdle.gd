@@ -15,6 +15,7 @@ const BAR_HEIGHT := 0.84
 const WIDTH := 1.18
 
 var height := BAR_HEIGHT      ## bar height (set before adding): 0.84 sprint hurdles, 0.914 400 m
+var batched := false          ## drawn by a HurdleBatch (set before adding), no model of its own
 
 var _touched := {}            # RunnerBody -> true
 
@@ -42,11 +43,12 @@ func _ready() -> void:
 	for sx in [-1.0, 1.0]:
 		_shape(Vector3(0.035, 0.80 * k, 0.035), Vector3(sx * 0.58, 0.42 * k, 0))   # upright
 		_shape(Vector3(0.04, 0.04, 0.70), Vector3(sx * 0.58, 0.02, -0.33))   # foot
-	var vis := AssetLibrary.instantiate("stadium/hurdle")
-	if vis is Node3D:
-		(vis as Node3D).scale.y = k
-	add_child(vis)
-	VisRange.apply(self, VisRange.OBSTACLE)
+	if not batched:
+		var vis := AssetLibrary.instantiate("stadium/hurdle")
+		if vis is Node3D:
+			(vis as Node3D).scale.y = k
+		add_child(vis)
+		VisRange.apply(self, VisRange.OBSTACLE)
 	body_entered.connect(_on_body_entered)
 	sleeping = true
 

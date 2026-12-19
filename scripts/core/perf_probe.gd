@@ -4,7 +4,7 @@ extends Node
 ## desktop "-- --perf [--bench=mixed]". Prints a summary every few seconds to the console
 ## (the browser console on the web) and every long frame ("hitch") with what was going on.
 ## bench = the race runs by itself (all AI, no start screen) for repeatable measurements.
-## Experiments (not saved): q=0..3 graphics preset, scale=0.5..1 render scale, phys=Hz, shadows=0, msaa=0, crowd=0, steps=N, athletes=0, fx=0, hud=0.
+## Experiments (not saved): q=0..3 graphics preset, scale=0.5..1 render scale, phys=Hz, shadows=0, splits=1|2|4, sdist=m, msaa=0, crowd=0, steps=N, athletes=0, fx=0, hud=0.
 ## Frame times are wall-clock: when a frame needs more physics steps than allowed, Godot slows
 ## game time down, so the engine's delta alone hides how slow the frames really are.
 
@@ -60,17 +60,21 @@ func _ready() -> void:
 			if a.fx == "0" and (n is GPUParticles3D or n is CPUParticles3D):
 				(n as Node3D).visible = false)
 	if a.has("hud"):                        # hud=0: no race HUD (its per-frame canvas redraws)
-		get_tree().node_added.connect(func(n: Node) -> void:
+		var off := func(n: Node) -> void:
 			if a.hud == "0" and n is RaceHUD:
 				n.process_mode = Node.PROCESS_MODE_DISABLED
-				(n as CanvasLayer).visible = false)
+				(n as CanvasLayer).visible = false
+		get_tree().node_added.connect(off)
+		(func() -> void:                    # the main scene is already in the tree by now
+			for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+				off.call(n)).call_deferred()
 	if a.has("athletes"):                   # hide the athlete models (GPU share of the runners)
 		get_tree().node_added.connect(func(n: Node) -> void:
 			if n is RunnerVisual:
 				(n as Node3D).visible = a.athletes != "0")
 	if a.has("crowd"):
 		StadiumBuilder.crowd_enabled = a.crowd != "0"
-	if a.has("q") or a.has("scale") or a.has("shadows") or a.has("msaa"):
+	if a.has("q") or a.has("scale") or a.has("shadows") or a.has("msaa") or a.has("splits") or a.has("sdist"):
 		_override.call_deferred(a)
 	_vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_vp, true)
@@ -101,6 +105,11 @@ func _override(a: Dictionary) -> void:
 	if a.has("shadows"):
 		for l in get_tree().get_nodes_in_group(&"sun"):
 			l.shadow_enabled = a.shadows != "0"
+	for l: DirectionalLight3D in get_tree().get_nodes_in_group(&"sun"):
+		if a.has("splits"):                 # splits=1|2|4: shadow cascades
+			l.directional_shadow_mode = {"1": DirectionalLight3D.SHADOW_ORTHOGONAL, "2": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS}.get(a.splits, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+		if a.has("sdist"):                  # sdist=m: shadow distance
+			l.directional_shadow_max_distance = float(a.sdist)
 
 
 func _physics_process(_d: float) -> void:

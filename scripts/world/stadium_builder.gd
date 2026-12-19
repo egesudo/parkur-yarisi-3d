@@ -342,8 +342,11 @@ static func _field_props(track: StadiumTrack) -> void:
 	VisRange.apply(track.decor("stadium/highjump", Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-hl - r * 0.42, 0, -8))), VisRange.PROP)
 	VisRange.apply(track.decor("stadium/discus_cage", Transform3D(Basis(Vector3.UP, PI), Vector3(-hl - r * 0.5, 0, 14))), VisRange.PROP * 1.3)
 	# a rack of hurdles waiting on the infield by the back straight
+	var rack: Array[Transform3D] = []
 	for i in 6:
-		VisRange.apply(track.decor("stadium/hurdle", Transform3D(Basis(Vector3.UP, PI), Vector3(-15.0 + i * 1.5, 0, -r + 4.0))), VisRange.PROP)
+		rack.append(Transform3D(Basis(Vector3.UP, PI), Vector3(-15.0 + i * 1.5, 0, -r + 4.0)))
+	for n in HurdleBatch.make(rack, VisRange.PROP):
+		track.add_child(n)
 
 
 static func _scoreboard(track: StadiumTrack, root: Node3D) -> void:

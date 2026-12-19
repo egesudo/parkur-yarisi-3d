@@ -94,8 +94,11 @@ func _go() -> void:
 	h = TrackHurdle.new()
 	world.add_child(h)
 	var r := _runner(-14.0)
-	await _run(r, 3.5)
-	_check("running into a hurdle knocks it over", not h.is_upright(), "up.y %.2f" % h.global_basis.y.y)
+	var fell := [false]             # about one in ten tumbles a full turn and lands on its feet again
+	await _run(r, 3.5, func(_rr: RunnerBody):
+		fell[0] = fell[0] or not h.is_upright()
+		return fell[0])
+	_check("running into a hurdle knocks it over", fell[0], "up.y %.2f" % h.global_basis.y.y)
 	_check("...and trips the runner", r.stumble_count >= 1 and h.touched_by(r), "stumbles %d" % r.stumble_count)
 
 	# ---------------------------------------------------------------- hurdle: clean jump
