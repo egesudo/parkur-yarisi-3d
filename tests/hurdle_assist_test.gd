@@ -29,9 +29,11 @@ func _step() -> void:
 
 ## run until the player is `eta` s from the ideal take-off of a barrier ahead
 func _approach(eta: float) -> bool:
-	for i in 120 * 30:
+	# one and a half physics steps wide: a narrower window can fall between two steps
+	var window := 1.5 / Engine.physics_ticks_per_second
+	for i in Engine.physics_ticks_per_second * 30:
 		await _step()
-		if p.is_grounded and p.hurdle_eta > eta - 0.012 and p.hurdle_eta <= eta:
+		if p.is_grounded and p.hurdle_eta > eta - window and p.hurdle_eta <= eta:
 			return true
 	return false
 
@@ -52,7 +54,7 @@ func _early_jump() -> Array:
 	Input.action_press("jump")
 	var t := 0.0
 	var took := -1.0
-	for i in 120 * 2:
+	for i in Engine.physics_ticks_per_second * 2:
 		await _step()
 		if i == 1:
 			Input.action_release("jump")

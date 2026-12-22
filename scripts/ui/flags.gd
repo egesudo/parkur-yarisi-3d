@@ -1,6 +1,6 @@
 class_name Flags
 extends RefCounted
-## National flags drawn with CanvasItem primitives (no image files, so nothing to download on
+## National flags drawn with flat shapes (no image files, so nothing to download on
 ## the web build). Simplified at HUD size (~30 x 20 px): proportions and colours are right,
 ## fine emblems (coats of arms) are left out.
 
@@ -24,8 +24,8 @@ static func is_valid(code: String) -> bool:
 	return code in CODES
 
 
-## Draws flag `code` into rect `r` of canvas item `ci` (unknown codes: a neutral grey flag).
-static func draw(ci: CanvasItem, code: String, r: Rect2) -> void:
+## Draws flag `code` into rect `r` of the batch `ci` (unknown codes: a neutral grey flag).
+static func draw(ci: ShapeBatch, code: String, r: Rect2) -> void:
 	var x := r.position.x
 	var y := r.position.y
 	var w := r.size.x
@@ -109,19 +109,19 @@ static func draw(ci: CanvasItem, code: String, r: Rect2) -> void:
 	ci.draw_rect(r, Color(0, 0, 0, 0.35), false, 1.0)
 
 
-static func _hstripes(ci: CanvasItem, r: Rect2, cols: Array) -> void:
+static func _hstripes(ci: ShapeBatch, r: Rect2, cols: Array) -> void:
 	var n := cols.size()
 	for i in n:
 		ci.draw_rect(Rect2(r.position.x, r.position.y + r.size.y * i / n, r.size.x, r.size.y / n + 0.5), cols[i])
 
 
-static func _vstripes(ci: CanvasItem, r: Rect2, cols: Array) -> void:
+static func _vstripes(ci: ShapeBatch, r: Rect2, cols: Array) -> void:
 	var n := cols.size()
 	for i in n:
 		ci.draw_rect(Rect2(r.position.x + r.size.x * i / n, r.position.y, r.size.x / n + 0.5, r.size.y), cols[i])
 
 
-static func _star(ci: CanvasItem, c: Vector2, rad: float, col: Color, rot: float) -> void:
+static func _star(ci: ShapeBatch, c: Vector2, rad: float, col: Color, rot: float) -> void:
 	var pts := PackedVector2Array()
 	for i in 10:
 		var a := rot + PI * i / 5.0

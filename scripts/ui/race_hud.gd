@@ -271,9 +271,7 @@ func _process(delta: float) -> void:
 	if _board.visible:
 		_board.update(order, delta)
 	var p0 := manager.player
-	_dist.metres = manager.course.length() * (1.0 - manager.progress_of(p0))
-	_dist.finished = manager.finish_order.has(p0)
-	_dist.queue_redraw()
+	_dist.show_distance(manager.course.length() * (1.0 - manager.progress_of(p0)), manager.finish_order.has(p0))
 	if _finish_t > 0.0:
 		_finish_t -= delta
 		_finish.modulate.a = clampf(_finish_t * 2.0, 0.0, minf(1.0, (4.2 - _finish_t) * 4.0))
@@ -294,8 +292,8 @@ func _process(delta: float) -> void:
 		_energy.target_lane = pc.target_lane if pc is LaneRunController else _energy.lane
 		_energy.lanes = manager.course.lane_count_total()
 		_energy.color = p.get_meta(&"color", Color.WHITE)
-		_energy.queue_redraw()
-		_map.queue_redraw()
+		_energy.refresh()
+		_map.refresh(delta)
 		_update_fp_fx(p, delta)
 		_update_tips(p, delta)
 	_pos_small.text = "/ %d" % manager.runners.size()
@@ -386,7 +384,8 @@ func _update_fp_fx(p: RunnerBody, delta: float) -> void:
 	_rivals.first_person = fp_on
 	_rivals.left_top = _board.position.y + _board.size.y + 30.0 if _board.visible else 0.0
 	_rivals.visible = racing
-	_rivals.queue_redraw()
+	if racing:
+		_rivals.queue_redraw()
 
 
 ## First race only: one short tip per mechanic, the first time it matters.
@@ -506,6 +505,23 @@ static func _fmt_time(t: float) -> String:
 	return "%02d:%05.2f" % [m, s]
 
 
+## A panel's changing part: redrawn on its own, the panel's fixed artwork stays as it is.
+## (Every redraw sends new buffers to the GPU, which is slow in a browser.)
+class Layer:
+	extends Control
+	var paint: Callable
+
+	static func on(panel: Control, painter: Callable) -> Layer:
+		var l := Layer.new()
+		l.paint = painter
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(l)
+		return l
+
+	func _draw() -> void:
+		paint.call(self)
+
+
 # ------------------------------------------------------------------ standings (top-left)
 
 class Standings:
@@ -516,34 +532,59 @@ class Standings:
 	var manager: RaceManager
 	var _order: Array = []
 	var _gap := {}                   # runner -> gap to the leader (s), smoothed
+	var _flags := []
+	var _texts: Layer
+	var _text_t := 0.0
+
+	func _init() -> void:
+		_texts = Layer.on(self, _draw_texts)
 
 	func update(order: Array, delta: float) -> void:
-		_order = order
+		var flags := []                      # the player can pick another flag in the pause menu
+		for r: RunnerBody in order:
+			flags.append(r.get_meta(&"flag", ""))
+		var moved := order != _order or flags != _flags
+		_order = order.duplicate()
+		_flags = flags
 		var length := manager.course.length()
 		var lead := manager.progress_of(order[0])
 		for r: RunnerBody in order:
 			# broadcast "time behind": the distance gap at the runner's own pace
 			var g := (lead - manager.progress_of(r)) * length / maxf(r.planar_speed, 3.0)
 			_gap[r] = lerpf(_gap.get(r, g), g, 1.0 - exp(-4.0 * delta))
-		size = Vector2(W, order.size() * (ROW_H + ROW_GAP) - ROW_GAP)
-		queue_redraw()
+		_text_t -= delta
+		if moved:
+			size = Vector2(W, order.size() * (ROW_H + ROW_GAP) - ROW_GAP)
+			queue_redraw()
+		if moved or _text_t <= 0.0:
+			_text_t = 0.1                    # the gaps count in hundredths: 10 times a second is plenty
+			_texts.queue_redraw()
 
 	func _draw() -> void:
+		var b := ShapeBatch.new()
+		for i in _order.size():
+			var r: RunnerBody = _order[i]
+			var y := i * (ROW_H + ROW_GAP)
+			var me := r == manager.player
+			b.draw_rect(Rect2(0, y, W, ROW_H), Color(0.1, 0.32, 0.8, 0.9) if me else RaceHUD.NAVY)
+			b.draw_rect(Rect2(0, y, 40, ROW_H), RaceHUD.ACCENT if me else Color(0.07, 0.2, 0.52, 0.95))
+			Flags.draw(b, str(r.get_meta(&"flag", "")), Rect2(50, y + 8, 28, 18))
+		b.flush(self)
+
+	## column by column: each font size is a texture of its own, so a column is one draw call
+	func _draw_texts(l: Layer) -> void:
 		if _order.is_empty():
 			return
 		var f := RaceHUD.italic()
 		var first: RunnerBody = _order[0]
 		var t_win: float = manager.finish_times.get(first, -1.0)
 		for i in _order.size():
+			l.draw_string(f, Vector2(0, i * (ROW_H + ROW_GAP) + 25), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 40, 22,
+				Color(0.05, 0.06, 0.1) if _order[i] == manager.player else Color.WHITE)
+		for i in _order.size():
+			l.draw_string(f, Vector2(88, i * (ROW_H + ROW_GAP) + 25), _order[i].display_name, HORIZONTAL_ALIGNMENT_LEFT, 150, 20, Color.WHITE)
+		for i in _order.size():
 			var r: RunnerBody = _order[i]
-			var y := i * (ROW_H + ROW_GAP)
-			var me := r == manager.player
-			draw_rect(Rect2(0, y, W, ROW_H), Color(0.1, 0.32, 0.8, 0.9) if me else RaceHUD.NAVY)
-			draw_rect(Rect2(0, y, 40, ROW_H), RaceHUD.ACCENT if me else Color(0.07, 0.2, 0.52, 0.95))
-			draw_string(f, Vector2(0, y + 25), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 40, 22,
-				Color(0.05, 0.06, 0.1) if me else Color.WHITE)
-			Flags.draw(self, str(r.get_meta(&"flag", "")), Rect2(50, y + 8, 28, 18))
-			draw_string(f, Vector2(88, y + 25), r.display_name, HORIZONTAL_ALIGNMENT_LEFT, 150, 20, Color.WHITE)
 			var gap := ""
 			if manager.finish_times.has(r):
 				var t: float = manager.finish_times[r]
@@ -552,7 +593,7 @@ class Standings:
 				gap = "—"
 			else:
 				gap = "+%.2f" % _gap.get(r, 0.0)
-			draw_string(f, Vector2(W - 92, y + 25), gap, HORIZONTAL_ALIGNMENT_RIGHT, 82, 19, Color(1, 1, 1, 0.92))
+			l.draw_string(f, Vector2(W - 92, i * (ROW_H + ROW_GAP) + 25), gap, HORIZONTAL_ALIGNMENT_RIGHT, 82, 19, Color(1, 1, 1, 0.92))
 
 
 class Stopwatch:
@@ -561,19 +602,27 @@ class Stopwatch:
 	func _draw() -> void:
 		var c := Vector2(size.x * 0.5, size.y * 0.58)
 		var rad := minf(size.x, size.y) * 0.36
-		draw_arc(c, rad, 0.0, TAU, 32, Color.WHITE, 3.0, true)
-		draw_rect(Rect2(c.x - 4, c.y - rad - 7, 8, 4), Color.WHITE)
-		draw_line(c + Vector2(rad * 0.75, -rad * 0.75), c + Vector2(rad * 0.95, -rad * 0.95), Color.WHITE, 3.0)
-		draw_line(c, c + Vector2(0, -rad * 0.7), Color.WHITE, 2.5)
-		draw_line(c, c + Vector2(rad * 0.5, 0), Color.WHITE, 2.5)
+		var b := ShapeBatch.new()
+		b.draw_arc(c, rad, 0.0, TAU, 32, Color.WHITE, 3.0, true)
+		b.draw_rect(Rect2(c.x - 4, c.y - rad - 7, 8, 4), Color.WHITE)
+		b.draw_line(c + Vector2(rad * 0.75, -rad * 0.75), c + Vector2(rad * 0.95, -rad * 0.95), Color.WHITE, 3.0)
+		b.draw_line(c, c + Vector2(0, -rad * 0.7), Color.WHITE, 2.5)
+		b.draw_line(c, c + Vector2(rad * 0.5, 0), Color.WHITE, 2.5)
+		b.flush(self)
 
 
 # ------------------------------------------------------------------ distance to go (bottom-right)
 
 class DistancePanel:
 	extends Control
-	var metres := 0.0
-	var finished := false
+	var _text := ""
+
+	## redraws only when the number changes
+	func show_distance(metres: float, finished: bool) -> void:
+		var t := "FİNİŞ" if finished else "%d m" % int(ceil(maxf(metres, 0.0)))
+		if t != _text:
+			_text = t
+			queue_redraw()
 
 	func _draw() -> void:
 		var f := RaceHUD.italic()
@@ -581,8 +630,7 @@ class DistancePanel:
 		draw_polygon(PackedVector2Array([Vector2(0, 0), size * Vector2(1, 0), size, Vector2(0, size.y)]),
 			PackedColorArray([Color(bg, 0.0), bg, bg, Color(bg, 0.0)]))
 		draw_string(f, Vector2(0, 34), "KALAN MESAFE", HORIZONTAL_ALIGNMENT_RIGHT, size.x - 26, 20, Color(1, 1, 1, 0.9))
-		var v := "FİNİŞ" if finished else "%d m" % int(ceil(maxf(metres, 0.0)))
-		draw_string(f, Vector2(0, 88), v, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 26, 54, Color.WHITE)
+		draw_string(f, Vector2(0, 88), _text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 26, 54, Color.WHITE)
 
 
 # ------------------------------------------------------------------ stamina panel (bottom-left)
@@ -601,6 +649,20 @@ class EnergyPanel:
 	var color := Color.WHITE
 	var flash := 0.0               # boost fired
 	var gain_flash := 0.0          # a charge filled up
+	var _bars: Layer
+	var _shown := []               # what the bars show now
+
+	func _init() -> void:
+		_bars = Layer.on(self, _draw_bars)
+
+	## redraws the bars when something visible changed (half a pixel of a bar, a label, a lane)
+	func refresh() -> void:
+		var blink := winded and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+		var now := [roundi(stamina * 640.0), winded, blink, sprinting, roundi(boost * segments * 88.0), roundi(maxf(flash, gain_flash) * 12.0),
+			draft > 0.05, lane, target_lane, color, segments, lanes]
+		if now != _shown:
+			_shown = now
+			_bars.queue_redraw()
 
 	func _process(delta: float) -> void:
 		flash = maxf(flash - delta * 2.0, 0.0)
@@ -613,29 +675,34 @@ class EnergyPanel:
 	func _draw() -> void:
 		var f := RaceHUD.italic()
 		var bg := Color(0.03, 0.05, 0.12, 0.78)
-		draw_polygon(PackedVector2Array([Vector2(56, 10), Vector2(size.x, 10), Vector2(size.x, size.y - 6), Vector2(56, size.y - 6)]),
+		var b := ShapeBatch.new()
+		b.draw_polygon(PackedVector2Array([Vector2(56, 10), Vector2(size.x, 10), Vector2(size.x, size.y - 6), Vector2(56, size.y - 6)]),
 			PackedColorArray([bg, Color(bg, 0.0), Color(bg, 0.0), bg]))
 		# runner badge
 		var c := Vector2(54, size.y * 0.5)
-		draw_circle(c, 50, Color(0.04, 0.07, 0.16, 0.92))
-		draw_arc(c, 48, 0.0, TAU, 48, RaceHUD.BLUE, 4.0, true)
+		b.draw_circle(c, 50, Color(0.04, 0.07, 0.16, 0.92))
+		b.draw_arc(c, 48, 0.0, TAU, 48, RaceHUD.BLUE, 4.0, true)
 		var w := Color.WHITE
 		var o := c + Vector2(-50, -50)
-		draw_circle(o + Vector2(60, 24), 7.5, w)
+		b.draw_circle(o + Vector2(60, 24), 7.5, w)
 		for seg in [[Vector2(56, 34), Vector2(47, 58)], [Vector2(54, 38), Vector2(66, 48)], [Vector2(66, 48), Vector2(74, 40)],
 				[Vector2(54, 38), Vector2(41, 44)], [Vector2(41, 44), Vector2(34, 55)], [Vector2(47, 58), Vector2(61, 68)],
 				[Vector2(61, 68), Vector2(57, 84)], [Vector2(47, 58), Vector2(38, 71)], [Vector2(38, 71), Vector2(24, 73)]]:
-			draw_line(o + seg[0], o + seg[1], w, 6.0, true)
+			b.draw_line(o + seg[0], o + seg[1], w, 6.0, true)
+		b.flush(self)
+		draw_string(f, Vector2(X0, 38), "DAYANIKLILIK", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1, 1, 1, 0.92))
+		draw_string(f, Vector2(X0, 92), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.85))
+
+	const X0 := 118.0
+
+	func _draw_bars(l: Layer) -> void:
+		var f := RaceHUD.italic()
+		var b := ShapeBatch.new()
 		# stamina
-		var x0 := 118.0
+		var x0 := X0
 		var bw := size.x - x0 - 30.0
-		draw_string(f, Vector2(x0, 38), "DAYANIKLILIK", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1, 1, 1, 0.92))
-		if sprinting:
-			draw_string(f, Vector2(x0, 38), "DEPAR", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, RaceHUD.ACCENT)
-		elif winded:
-			draw_string(f, Vector2(x0, 38), "YORGUN", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, Color(1, 0.4, 0.4))
 		var bar := Rect2(x0, 46, bw, 18)
-		draw_colored_polygon(_slant(bar), Color(1, 1, 1, 0.14))
+		b.draw_colored_polygon(_slant(bar), Color(1, 1, 1, 0.14))
 		var fill := Rect2(bar.position, Vector2(bw * clampf(stamina, 0.0, 1.0), bar.size.y))
 		if fill.size.x > 1.0:
 			var c0 := Color(0.08, 0.36, 0.9)
@@ -646,29 +713,33 @@ class EnergyPanel:
 				c1 = c0.lightened(0.3)
 			elif stamina < 0.25:
 				c1 = Color(1.0, 0.72, 0.25)
-			draw_polygon(_slant(fill), PackedColorArray([c0, c1, c1, c0]))
+			b.draw_polygon(_slant(fill), PackedColorArray([c0, c1, c1, c0]))
 		# boost charges + lane strip
-		draw_string(f, Vector2(x0, 92), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.85))
 		var gap := 6.0
 		var sx := x0 + 20.0
 		var sw := 44.0
 		for i in segments:
 			var r := Rect2(sx + i * (sw + gap), 80, sw, 12)
-			draw_colored_polygon(_slant(r, 5.0), Color(1, 1, 1, 0.14))
+			b.draw_colored_polygon(_slant(r, 5.0), Color(1, 1, 1, 0.14))
 			var k := clampf(boost * segments - i, 0.0, 1.0)
 			if k > 0.0:
 				var bc := (RaceHUD.ACCENT if k >= 1.0 else Color(0.9, 0.7, 0.25, 0.7)).lerp(Color.WHITE, maxf(flash, gain_flash) * 0.7)
-				draw_colored_polygon(_slant(Rect2(r.position, Vector2(sw * k, r.size.y)), 5.0), bc)
-		if draft > 0.05:
-			draw_string(f, Vector2(sx, 112), "rüzgâr arkası", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.85, 1.0))
+				b.draw_colored_polygon(_slant(Rect2(r.position, Vector2(sw * k, r.size.y)), 5.0), bc)
 		var lw := 14.0
 		var lx := size.x - 30.0 - lanes * (lw + 3.0)
 		for i in lanes:
 			var n := i + 1
 			var r := Rect2(lx + i * (lw + 3.0), 80, lw, 12)
-			draw_rect(r, color if n == lane else Color(1, 1, 1, 0.18))
+			b.draw_rect(r, color if n == lane else Color(1, 1, 1, 0.18))
 			if n == target_lane and target_lane != lane:
-				draw_rect(r.grow(1.5), Color.WHITE, false, 2.0)
+				b.draw_rect(r.grow(1.5), Color.WHITE, false, 2.0)
+		b.flush(l)
+		if sprinting:
+			l.draw_string(f, Vector2(x0, 38), "DEPAR", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, RaceHUD.ACCENT)
+		elif winded:
+			l.draw_string(f, Vector2(x0, 38), "YORGUN", HORIZONTAL_ALIGNMENT_RIGHT, bw, 17, Color(1, 0.4, 0.4))
+		if draft > 0.05:
+			l.draw_string(f, Vector2(sx, 112), "rüzgâr arkası", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.85, 1.0))
 
 
 # ------------------------------------------------------------------ mini map (right edge, upright)
@@ -677,54 +748,84 @@ class MiniMap:
 	extends Control
 	var manager: RaceManager
 	var _outline := PackedVector3Array()
+	var _dots: Layer
+	var _dot_t := 0.0
+	var _turn := false
+	var _mid := Vector2.ZERO
+	var _k := 1.0
 
-	func _draw() -> void:
+	func _init() -> void:
+		_dots = Layer.on(self, _draw_dots)
+
+	## the runners move a few pixels per second on the map
+	func refresh(delta: float) -> void:
+		_dot_t -= delta
+		if _dot_t <= 0.0:
+			_dot_t = 0.06
+			if _outline.is_empty():
+				_load_outline()
+			_dots.queue_redraw()
+
+	func _to_map(p: Vector3) -> Vector2:
+		var d := Vector2(p.x, p.z) - _mid
+		if _turn:
+			d = Vector2(-d.y, d.x)
+		return size * 0.5 + d * _k
+
+	func _load_outline() -> void:
 		if manager == null or manager.course == null:
 			return
+		_outline = manager.course.map_outline()
 		if _outline.is_empty():
-			_outline = manager.course.map_outline()
-			if _outline.is_empty():
-				return
+			return
+		queue_redraw()
 		var lo := Vector2(INF, INF)
 		var hi := Vector2(-INF, -INF)
 		for p in _outline:
 			lo = lo.min(Vector2(p.x, p.z))
 			hi = hi.max(Vector2(p.x, p.z))
-		var turn := (hi.x - lo.x) > (hi.y - lo.y)       # stand the oval upright
+		_turn = (hi.x - lo.x) > (hi.y - lo.y)       # stand the oval upright
 		var ext := hi - lo
-		if turn:
+		if _turn:
 			ext = Vector2(ext.y, ext.x)
 		var pad := 14.0
-		var k := minf((size.x - 2 * pad) / ext.x, (size.y - 2 * pad) / ext.y)
-		var c := (lo + hi) * 0.5
-		var to_map := func(p: Vector3) -> Vector2:
-			var d := Vector2(p.x, p.z) - c
-			if turn:
-				d = Vector2(-d.y, d.x)
-			return size * 0.5 + d * k
+		_k = minf((size.x - 2 * pad) / ext.x, (size.y - 2 * pad) / ext.y)
+		_mid = (lo + hi) * 0.5
+
+	func _draw() -> void:
+		if _outline.is_empty():
+			return
+		var b := ShapeBatch.new()
 		var pts := PackedVector2Array()
 		for p in _outline:
-			pts.append(to_map.call(p))
+			pts.append(_to_map(p))
 		pts.append(pts[0])
-		draw_polyline(pts, Color(0.03, 0.04, 0.08, 0.55), 16.0, true)
-		draw_polyline(pts, Color.WHITE, 11.0, true)
-		draw_polyline(pts, Color(0.82, 0.24, 0.2), 6.5, true)
+		b.draw_polyline(pts, Color(0.03, 0.04, 0.08, 0.55), 16.0, true)
+		b.draw_polyline(pts, Color.WHITE, 11.0, true)
+		b.draw_polyline(pts, Color(0.82, 0.24, 0.2), 6.5, true)
 		# finish: chequered flag on a pole
-		var fp: Vector2 = to_map.call(_outline[0])
-		draw_line(fp, fp + Vector2(0, -22), Color.WHITE, 2.0)
+		var fp := _to_map(_outline[0])
+		b.draw_line(fp, fp + Vector2(0, -22), Color.WHITE, 2.0)
 		for i in 4:
 			for j in 3:
-				draw_rect(Rect2(fp.x + 1 + i * 4, fp.y - 22 + j * 4, 4, 4), Color.WHITE if (i + j) % 2 == 0 else Color(0.05, 0.05, 0.07))
+				b.draw_rect(Rect2(fp.x + 1 + i * 4, fp.y - 22 + j * 4, 4, 4), Color.WHITE if (i + j) % 2 == 0 else Color(0.05, 0.05, 0.07))
+		b.flush(self)
+
+	func _draw_dots(l: Layer) -> void:
+		if _outline.is_empty():
+			return
+		var b := ShapeBatch.new()
 		for r in manager.runners:
 			if r == manager.player:
 				continue
-			var q: Vector2 = to_map.call(r.global_position)
-			draw_circle(q, 5.5, Color(0.03, 0.03, 0.05))
-			draw_circle(q, 4.0, r.get_meta(&"color", Color.WHITE))
+			var q := _to_map(r.global_position)
+			b.draw_circle(q, 5.5, Color(0.03, 0.03, 0.05))
+			b.draw_circle(q, 4.0, r.get_meta(&"color", Color.WHITE))
 		if manager.player:
-			var q: Vector2 = to_map.call(manager.player.global_position)
-			draw_circle(q, 8.5, Color.WHITE)
-			draw_circle(q, 6.0, manager.player.get_meta(&"color", Color.WHITE))
+			var q := _to_map(manager.player.global_position)
+			b.draw_circle(q, 8.5, Color.WHITE)
+			b.draw_circle(q, 6.0, manager.player.get_meta(&"color", Color.WHITE))
+		b.flush(l)
 
 
 class RivalMarkers:
@@ -741,6 +842,8 @@ class RivalMarkers:
 		var ps := track.project(p.global_position)
 		var font := get_theme_default_font()
 		var slots := {-1: 0, 1: 0}
+		var b := ShapeBatch.new()
+		var labels := []                         # drawn after all the arrows: [text, position, alpha]
 		var placed := {-1: [], 1: []}            # marker heights used on each edge (no overlaps)
 		for r in manager.runners:
 			if r == p or manager.finish_order.has(r):
@@ -777,10 +880,14 @@ class RivalMarkers:
 			col.a = lerpf(0.45, 1.0, near)
 			var w := 14.0 + 10.0 * near
 			var pts := PackedVector2Array([Vector2(x - side * w, y - w), Vector2(x, y), Vector2(x - side * w, y + w)])
-			draw_colored_polygon(pts, col)
-			draw_polyline(pts, Color(0, 0, 0, col.a * 0.6), 2.0)
+			b.draw_colored_polygon(pts, col)
+			b.draw_polyline(pts, Color(0, 0, 0, col.a * 0.6), 2.0)
 			var text := "%s  %+.1f m" % [r.display_name, ds]
 			var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			var tx := x - side * (w + 8.0) - (tw if side > 0 else 0.0)
-			draw_string_outline(font, Vector2(tx, y + 6.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 5, Color(0, 0, 0, col.a * 0.8))
-			draw_string(font, Vector2(tx, y + 6.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, col.a))
+			labels.append([text, Vector2(tx, y + 6.0), col.a])
+		b.flush(self)
+		for t in labels:
+			draw_string_outline(font, t[1], t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 5, Color(0, 0, 0, t[2] * 0.8))
+		for t in labels:
+			draw_string(font, t[1], t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, t[2]))
