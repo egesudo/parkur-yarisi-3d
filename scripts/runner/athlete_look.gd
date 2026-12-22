@@ -23,6 +23,8 @@ const CLOTH_KIND := {
 	"Sock_": 1, "SockBand_": 1, "Shoe_": 3, "ShoeAccent_": 3,
 	"Cloth_": -1,                     # merged kit: colour / kind / roughness per vertex
 }
+## part number in the merged "Bits_" surface -> its texture in athlete_tex_hair.gdshader
+const BIT_TEX := {0: "hair_tex", 2: "shoe_tex", 3: "eye_tex", 4: "lash_tex", 5: "brow_tex"}
 const PUSH_INTERVAL := 0.25
 ## secondary motion (kept subtle): ponytail spring, leg soft tissue, bib in the wind
 const TAIL_FREQ := 2.4                ## Hz
@@ -118,27 +120,6 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 			if std == null:
 				continue
 			var n := std.resource_name
-			if n.begins_with("Lash_") or n.begins_with("Eye_"):
-				var d := std.duplicate() as StandardMaterial3D
-				d.vertex_color_use_as_albedo = false
-				if n.begins_with("Lash_"):
-					d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					d.cull_mode = BaseMaterial3D.CULL_DISABLED
-				else:                 # wet cornea
-					d.roughness = 0.05
-					d.metallic_specular = 0.75
-					if _web_light():
-						# same shader variant as the lashes: one compile less (~12 s on a first web visit)
-						d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-						d.cull_mode = BaseMaterial3D.CULL_DISABLED
-					else:
-						d.clearcoat_enabled = true
-						d.clearcoat = 1.0
-						d.clearcoat_roughness = 0.02
-					var et: Array = look.get("eye_tint", [1, 1, 1])
-					d.albedo_color = Color(et[0], et[1], et[2])
-				mesh_inst.set_surface_override_material(i, d)
-				continue
 			var sm := ShaderMaterial.new()
 			sm.resource_name = n
 			if n.begins_with("SkinTex_"):
@@ -152,11 +133,24 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 				if ResourceLoader.exists(ANATOMY_PATH):
 					sm.set_shader_parameter("anatomy_normal", load(ANATOMY_PATH))
 				sm.set_shader_parameter("definition", float(look.get("definition", 0.8)))
-			elif n.begins_with("HairShell_"):
+			elif n.begins_with("Bits_"):      # shoes, eyes, lashes, brows, hair (athlete_import.gd)
 				sm.shader = TEX_HAIR
-				sm.set_shader_parameter("mode", 1)
+				var tex: Dictionary = std.get_meta(&"textures", {})
+				for part: int in tex:
+					sm.set_shader_parameter(BIT_TEX[part], tex[part])
 				sm.set_shader_parameter("hair_color", hc)
+				sm.set_shader_parameter("brow_color", hc * 0.8)
+				sm.set_shader_parameter("hair_lum", float(look.get("hair_lum", 0.2)))
+				sm.set_shader_parameter("brow_lum", float(look.get("brow_lum", 0.2)))
 				sm.set_shader_parameter("curl", 1.0 if float(look.get("hlen", 1.0)) > 1.5 else 0.0)
+				var et: Array = look.get("eye_tint", [1, 1, 1])
+				sm.set_shader_parameter("eye_tint", Color(et[0], et[1], et[2]))
+				var sc: Array = look.get("shoe", [0.32, 0.36, 0.44])
+				var ac: Array = look.get("shoe_accent", [0.92, 0.92, 0.94])
+				sm.set_shader_parameter("shoe", Color(sc[0], sc[1], sc[2]))
+				sm.set_shader_parameter("accent", Color(ac[0], ac[1], ac[2]))
+				if tex.has(0):                # long hair: it swings
+					_hair.append(sm)
 			elif n.begins_with("Cloth_"):
 				sm.shader = TEX_CLOTH
 				for k in ["kit", "kit_short", "panel", "piping", "badge", "sock"]:
@@ -165,32 +159,11 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 				sm.set_shader_parameter("style", maxi(0, ["side", "band", "split", "stripe"].find(look.get("style", "side"))))
 				sm.set_shader_parameter("body_k", float(look.get("k", 1.0)))
 				_bib.append(sm)
-			elif n.begins_with("ShoeTex_"):
-				sm.shader = TEX_HAIR
-				sm.set_shader_parameter("mode", 2)
-				sm.set_shader_parameter("tex", std.albedo_texture)
-				var sc: Array = look.get("shoe", [0.32, 0.36, 0.44])
-				var ac: Array = look.get("shoe_accent", [0.92, 0.92, 0.94])
-				sm.set_shader_parameter("shoe", Color(sc[0], sc[1], sc[2]))
-				sm.set_shader_parameter("accent", Color(ac[0], ac[1], ac[2]))
-			elif n.begins_with("HairTex_") or n.begins_with("BrowTex_"):
-				var brow := n.begins_with("BrowTex_")
-				sm.shader = TEX_HAIR
-				sm.set_shader_parameter("tex", std.albedo_texture)
-				sm.set_shader_parameter("hair_color", hc * (0.8 if brow else 1.0))
-				sm.set_shader_parameter("mean_lum", float(look.get("brow_lum" if brow else "hair_lum", 0.2)))
-				if not brow:
-					_hair.append(sm)
 			else:
 				continue
 			sm.set_shader_parameter("sweat", sweat)
 			_slots.append([mesh_inst, i, sm])
 			_mats.append(sm)
-
-
-## Web renderer: drop material features that would each cost another shader compile.
-static func _web_light() -> bool:
-	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
 func is_enabled() -> bool:

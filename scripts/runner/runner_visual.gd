@@ -95,7 +95,9 @@ func _ready() -> void:
 	body.jumped.connect(func(): _squash = -0.1 * (0.25 if animated else 1.0))
 	_setup_animation()
 	for g in model.find_children("*", "GeometryInstance3D", true, false):
-		_shadow_meshes.append(g as GeometryInstance3D)
+		# an athlete with a shadow body (athlete_import.gd) casts its shadow with that alone
+		if (g as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			_shadow_meshes.append(g as GeometryInstance3D)
 	var sk := model.find_children("*", "Skeleton3D", true, false)
 	if animated and not sk.is_empty():
 		_skel = sk[0]
@@ -420,10 +422,14 @@ func _update_shadow(delta: float) -> void:
 	if far and _shadow_saved.is_empty():
 		for g in _shadow_meshes:
 			_shadow_saved.append(g.cast_shadow)
-			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				g.visible = false
+			else:
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	elif not far and not _shadow_saved.is_empty():
 		for i in _shadow_meshes.size():
 			_shadow_meshes[i].cast_shadow = _shadow_saved[i]
+			_shadow_meshes[i].visible = true
 		_shadow_saved.clear()
 
 
