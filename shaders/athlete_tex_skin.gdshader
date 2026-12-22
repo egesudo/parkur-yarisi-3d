@@ -3,6 +3,11 @@ shader_type spatial;
 // b cavity) + procedural pores / strands, and a skin light model that works the same on the web
 // (Compatibility has no SSS): wrapped diffuse with a red terminator band, GGX lobe, rim sheen.
 render_mode cull_back;
+#include "res://shaders/athlete_bones.gdshaderinc"
+
+void vertex() {
+	SKIN_VERTEX
+}
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 // shared anatomy detail (muscle separations + surface veins) baked on the MakeHuman base-mesh UV
 uniform sampler2D anatomy_normal : hint_normal, filter_linear_mipmap_anisotropic;

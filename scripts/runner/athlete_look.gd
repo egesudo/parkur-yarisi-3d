@@ -55,6 +55,7 @@ var _jig_amp := [0.0, 0.0]
 var _jig_live := false
 var _speed := 0.0
 var _textured := false                ## MakeHuman-based model with a look file
+var _gpu_skin: GpuSkin                 ## textured athletes: skinned in their shaders (gpu_skin.gd)
 
 
 ## Call once with the instantiated model (any node above the athlete's meshes).
@@ -109,6 +110,7 @@ static func _look_data(model: Node) -> Dictionary:
 
 func _setup_textured(model: Node, look: Dictionary) -> void:
 	_textured = true
+	_gpu_skin = GpuSkin.make(model)
 	var hc_a: Array = look.get("hair_col", [0.1, 0.07, 0.05])
 	var hc := Color(hc_a[0], hc_a[1], hc_a[2])
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -159,8 +161,13 @@ func _setup_textured(model: Node, look: Dictionary) -> void:
 				sm.set_shader_parameter("style", maxi(0, ["side", "band", "split", "stripe"].find(look.get("style", "side"))))
 				sm.set_shader_parameter("body_k", float(look.get("k", 1.0)))
 				_bib.append(sm)
+			elif n == "Shadow":                 # shadow-only body (athlete_import.gd)
+				sm.shader = TEX_HAIR
+				sm.set_shader_parameter("shadow_body", true)
 			else:
 				continue
+			if _gpu_skin:
+				_gpu_skin.bind(sm)
 			sm.set_shader_parameter("sweat", sweat)
 			_slots.append([mesh_inst, i, sm])
 			_mats.append(sm)

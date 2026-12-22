@@ -2,6 +2,7 @@ shader_type spatial;
 // Textured-athlete kit: colour zones cut per pixel from the rest-pose (around, height) baked in UV,
 // so hems and panels are crisp whatever the body topology. Bib / shoes keep the vertex colours.
 render_mode cull_back;
+#include "res://shaders/athlete_bones.gdshaderinc"
 uniform vec3 c_kit : source_color;
 uniform vec3 c_short : source_color;
 uniform vec3 c_panel : source_color;
@@ -15,6 +16,7 @@ uniform float sweat : hint_range(0.0, 1.0) = 0.25;
 uniform float flutter = 0.0;   // bib lift (m) in the running wind
 
 void vertex() {
+	SKIN_VERTEX
 	if (int(floor(UV2.x + 0.01)) == 11) {
 		// pinned bib: the lower middle lifts off the chest and ripples (never into the body)
 		float m = 1.0 - UV2.y;

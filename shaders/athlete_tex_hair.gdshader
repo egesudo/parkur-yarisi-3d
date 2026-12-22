@@ -6,7 +6,9 @@ shader_type spatial;
 // 1 short hair shells over the painted scalp (COLOR: r coverage, g shell layer 1/3..1).
 // 2 running shoe (MakeHuman CC0 shoes06): dark parts take the shoe colour, bright ones the accent.
 // 3 eye, 4 lashes: their texture times the eye tint.
+// shadow_body: the simplified shadow-only body (athlete_import.gd), drawn in the shadow pass alone.
 render_mode cull_disabled;
+#include "res://shaders/athlete_bones.gdshaderinc"
 uniform sampler2D hair_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D brow_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D shoe_tex : source_color, filter_linear_mipmap_anisotropic;
@@ -17,6 +19,7 @@ uniform vec3 brow_color : source_color = vec3(0.08, 0.056, 0.04);
 uniform vec3 eye_tint : source_color = vec3(1.0);
 uniform float hair_lum = 0.2;
 uniform float brow_lum = 0.2;
+uniform bool shadow_body = false;
 uniform float curl = 0.0;          // shells: 0 straight cropped strands, 1 tight curls (round tufts)
 uniform vec3 shoe : source_color = vec3(0.32, 0.36, 0.44);
 uniform vec3 accent : source_color = vec3(0.92, 0.92, 0.94);
@@ -33,7 +36,8 @@ float n2(vec2 p) {
 }
 
 void vertex() {
-	part = int(UV2.x + 0.5);
+	SKIN_VERTEX
+	part = shadow_body ? 6 : int(UV2.x + 0.5);
 	if (part == 0) {
 		VERTEX += swing * COLOR.r;     // COLOR.r: 0 at the tie .. 1 at the tip
 	}
@@ -42,7 +46,10 @@ void vertex() {
 void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	vec2 dx = dFdx(UV), dy = dFdy(UV);   // taken here: inside the branches they are undefined
-	if (part == 1) {
+	if (part == 6) {
+		ALBEDO = vec3(0.0);
+		ALPHA = 1.0;
+	} else if (part == 1) {
 		if (!FRONT_FACING) discard;   // shells are single-sided
 		float layer = COLOR.g;
 		if (layer > 0.4 && (length(VERTEX) > 14.0 || detail < 0.2)) discard;   // far away / low quality: first shell only

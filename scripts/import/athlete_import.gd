@@ -7,10 +7,14 @@ extends EditorScenePostImport
 ##   * everything but skin and kit becomes one surface, "Bits_"; UV2.x says which part a vertex
 ##     belongs to (PART), shaders/athlete_tex_hair.gdshader draws them all
 ##   * shadows come from one simplified invisible body instead of every surface
+##   * every vertex also carries its bones in CUSTOM0 (indices) and CUSTOM1 (weights), so the
+##     athlete's shaders can skin it themselves (scripts/runner/gpu_skin.gd)
 ## The textures of the merged parts are kept in the material's "textures" metadata (AthleteLook).
 
 const PART := {"HairTex_": 0, "HairShell_": 1, "ShoeTex_": 2, "Eye_": 3, "Lash_": 4, "BrowTex_": 5}
 const SHADOW_DETAIL := 0.12               ## share of the triangles the shadow body keeps
+const SKIN_FLAGS := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) \
+		| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 
 
 func _post_import(scene: Node) -> Object:
@@ -45,15 +49,19 @@ func _post_import(scene: Node) -> Object:
 
 	var shadow := _shadow_body([mesh.surface_get_arrays(skin), (kit.mesh as ArrayMesh).surface_get_arrays(0)], bits)
 	var merged := _merge(bits)
-	mesh.shadow_mesh = null                   # it has the old surfaces
-	for i in range(mesh.get_surface_count() - 1, -1, -1):
-		if i != skin:
-			mesh.surface_remove(i)
 	var mat := StandardMaterial3D.new()
 	mat.resource_name = "Bits_" + id
 	mat.set_meta(&"textures", textures)
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, merged, [], _lods(merged))
-	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+	var surfaces := [[mesh.surface_get_arrays(skin), mesh.surface_get_material(skin)], [merged, mat]]
+	mesh.shadow_mesh = null                   # it has the old surfaces
+	mesh.clear_surfaces()
+	for s in surfaces:
+		_add_skinned(mesh, s[0], s[1])
+	var kit_mesh := kit.mesh as ArrayMesh
+	var kit_s := [kit_mesh.surface_get_arrays(0), kit_mesh.surface_get_material(0)]
+	kit_mesh.shadow_mesh = null
+	kit_mesh.clear_surfaces()
+	_add_skinned(kit_mesh, kit_s[0], kit_s[1])
 
 	var sh := MeshInstance3D.new()
 	sh.name = "Athlete_%s_shadow" % id
@@ -67,6 +75,19 @@ func _post_import(scene: Node) -> Object:
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	kit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return scene
+
+
+## a surface with screen-size LODs and its bones also in CUSTOM0 / CUSTOM1
+func _add_skinned(mesh: ArrayMesh, arrays: Array, mat: Material) -> void:
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var idx := PackedFloat32Array()
+	idx.resize(bones.size())
+	for i in bones.size():
+		idx[i] = bones[i]
+	arrays[Mesh.ARRAY_CUSTOM0] = idx
+	arrays[Mesh.ARRAY_CUSTOM1] = PackedFloat32Array(arrays[Mesh.ARRAY_WEIGHTS])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _lods(arrays), SKIN_FLAGS)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 
 
 ## one surface from several; UV2.x = part number. (Never add ARRAY_FLAG_COMPRESS_ATTRIBUTES to a
@@ -111,7 +132,10 @@ func _merge(parts: Array) -> Array:
 ## screen-size LODs like the importer's own: {edge length: indices}
 func _lods(arrays: Array) -> Dictionary:
 	var im := ImporterMesh.new()
-	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var a := arrays.duplicate()
+	a[Mesh.ARRAY_CUSTOM0] = null           # the LODs only need the geometry
+	a[Mesh.ARRAY_CUSTOM1] = null
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
 	im.generate_lods(60.0, 25.0, [])
 	var out := {}
 	for l in im.get_surface_lod_count(0):
@@ -166,11 +190,10 @@ func _shadow_body(big: Array, bits: Array) -> ArrayMesh:
 	arr[Mesh.ARRAY_WEIGHTS] = weights
 	arr[Mesh.ARRAY_INDEX] = idx
 	var out := ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {})
 	var m := StandardMaterial3D.new()
 	m.resource_name = "Shadow"
 	m.emission_enabled = true                 # black: no extra shader for the browser (StadiumBuilder._std)
 	m.emission = Color.BLACK
-	out.surface_set_material(0, m)
+	_add_skinned(out, arr, m)
 	print("athlete_import: %s shadow body %d triangles" % [get_source_file().get_file(), idx.size() / 3])
 	return out
